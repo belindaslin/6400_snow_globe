@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <vector>
 
 // Stable Fluids (Stam) on a staggered (MAC) grid inside a sphere.
@@ -10,20 +11,27 @@ class Fluid3D {
 public:
     struct Vec3 { float x, y, z; };
 
-    explicit Fluid3D(int n, float sphereRadius = 0.48f);
+    // extraSolid(x,y,z) (fluid coords) marks additional solid cells, e.g. the base and the village.
+    explicit Fluid3D(int n, float sphereRadius = 0.48f,
+                     std::function<bool(float, float, float)> extraSolid = nullptr);
 
     int n() const { return N; }
     float h() const { return H; }
     bool isSolid(int i, int j, int k) const { return solid[cidx(i, j, k)]; }
 
     // One full time step: forces -> advect -> project.
-    void step(float dt, Vec3 accel);
+    // accel: fictitious force on the water (= -globe acceleration).
+    // alpha: angular acceleration of the globe (rad/s^2); adds -alpha x r, which pressure
+    // cannot cancel (unlike a uniform push), so twisting the globe is what stirs the water.
+    void step(float dt, Vec3 accel, Vec3 alpha = {0, 0, 0});
 
     // Individual stages (public so they can be tested / timed separately).
-    void addAcceleration(float dt, Vec3 a);
+    void addAcceleration(float dt, Vec3 a, Vec3 alpha = {0, 0, 0});
     void advect(float dt);
     void project();
-    void addVorticityConfinement(float dt, float eps);  // TODO
+    // Fedkiw et al.: f = eps * h * (N x omega), N = grad|omega| / |grad|omega||.
+    void addVorticityConfinement(float dt, float eps);
+    float meanVorticity();   // mean |omega| over fluid cells (diagnostic)
 
     // Velocity at a world position (trilinear). Used by snow particles.
     Vec3 velocityAt(const Vec3& p) const;
@@ -33,7 +41,9 @@ public:
     DivStats divergence() const;
 
     int jacobiIters = 40;
-    float damping = 1.2f;   // per-second velocity decay (viscosity stand-in) so the water settles
+    float vorticityEps = 0.f;   // 0 = off
+    float vorticityThreshold = 1.f;  // |omega| (1/s) below which confinement fades out, so residual swirl can die
+    float damping = 0.6f;   // per-second velocity decay (viscosity stand-in) so the water settles
 
 private:
     int N;
@@ -44,6 +54,8 @@ private:
     std::vector<float> u0, v0, w0;       // scratch for advection
     std::vector<float> p, div;           // cell-centered
     std::vector<float> pTmp;
+    std::vector<float> cvx, cvy, cvz, ox, oy, oz, om;   // cell velocity, vorticity, |vorticity|
+    void computeVorticity();
 
     int cidx(int i, int j, int k) const { return (k * N + j) * N + i; }
     int uidx(int i, int j, int k) const { return (k * N + j) * (N + 1) + i; }

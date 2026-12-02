@@ -85,6 +85,16 @@ int main(int argc, char** argv) {
             in.mouseVel = glm::mix(in.mouseVel, glm::vec2(float(dx), float(dy)) * 60.f, 0.5f);  // px/frame -> px/s
         }
     });
+    glfwSetWindowUserPointer(win, nullptr);
+    static bool* scatterFlag = nullptr;
+    static float* epsPtr = nullptr;   // set below, used by the key callback
+    glfwSetKeyCallback(win, [](GLFWwindow*, int key, int, int action, int) {
+        if (action != GLFW_PRESS || !epsPtr) return;
+        if (key == GLFW_KEY_R && scatterFlag) *scatterFlag = true;
+        if (key == GLFW_KEY_V) *epsPtr = (*epsPtr > 0.f) ? 0.f : 4.f;                 // toggle vorticity confinement
+        if (key == GLFW_KEY_RIGHT_BRACKET && *epsPtr > 0.f) *epsPtr = std::min(*epsPtr * 1.25f, 5.f);   // >5 goes unstable (see test)
+        if (key == GLFW_KEY_LEFT_BRACKET && *epsPtr > 0.f) *epsPtr /= 1.25f;
+    });
     glfwSetScrollCallback(win, [](GLFWwindow*, double, double dy) {
         in.dist = std::clamp(in.dist - float(dy) * 0.2f, 2.5f, 8.f);
     });
@@ -105,10 +115,12 @@ int main(int argc, char** argv) {
     glBufferData(GL_ARRAY_BUFFER, flakes * sizeof(glm::vec3), nullptr, GL_DYNAMIC_DRAW);
     glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec3), nullptr);
 
-    Fluid3D fluid(N, world::kFluidR);
-    Snow snow(flakes);
+    Fluid3D fluid(N, world::kFluidR, world::isObstacle);
+    fluid.vorticityEps = 4.f; epsPtr = &fluid.vorticityEps;
+    bool wantScatter = false; scatterFlag = &wantScatter;
+    Snow snow(flakes, 1, true);
     std::vector<glm::vec3> flakeWorld;
-    std::printf("N=%d flakes=%d  | left-drag: shake  right-drag / shift+left: orbit  scroll: zoom  space: kick  esc: quit\n", N, flakes);
+    std::printf("N=%d flakes=%d  | left-drag: shake  right-drag / shift+left: orbit  scroll: zoom  space: kick  R: re-scatter snow  V: vorticity on/off  [ ]: strength  esc: quit\n", N, flakes);
 
     using clk = std::chrono::steady_clock;
     auto last = clk::now(); double simMs = 0, titleT = 0; int frames = 0; float time = 0;
@@ -123,6 +135,15 @@ int main(int argc, char** argv) {
         glm::vec3 fwd = glm::normalize(-eye), right = glm::normalize(glm::cross(fwd, glm::vec3(0, 1, 0)));
         glm::vec3 up = glm::cross(right, fwd);
 
+        int fw, fh; glfwGetFramebufferSize(win, &fw, &fh);
+        float fov = glm::radians(40.f);
+        glm::mat4 VP = glm::perspective(fov, float(fw) / std::max(fh, 1), 0.1f, 50.f) *
+                       glm::lookAt(eye, glm::vec3(0, -0.1f, 0), glm::vec3(0, 1, 0));
+        int ww, wh; glfwGetWindowSize(win, &ww, &wh);
+        auto toScreen = [&](glm::vec3 p) { glm::vec4 c = VP * glm::vec4(p, 1); return glm::vec2((c.x / c.w * 0.5f + 0.5f) * ww, (0.5f - c.y / c.w * 0.5f) * wh); };
+        glm::vec2 centerPx = toScreen({0, 0, 0});
+        float radiusPx = std::max(glm::length(toScreen(right) - centerPx), 1.f);   // 1 globe radius in px
+
         // Globe velocity from the mouse; the water feels the opposite acceleration in the globe frame.
         glm::vec2 g = in.mouseVel * 0.002f;            // world units / s
         glm::vec2 a = (g - prevG) / dt; prevG = g;
@@ -130,22 +151,29 @@ int main(int argc, char** argv) {
         if (glfwGetKey(win, GLFW_KEY_SPACE) == GLFW_PRESS) aw += glm::vec3(std::sin(time * 40.f), 0.2f, std::cos(time * 33.f)) * 60.f;
         glm::vec3 af = -aw * world::kFluidR;
         float mag = glm::length(af); if (mag > 80.f) af *= 80.f / mag;
+        // Dragging at an off-center point also twists the globe: torque = r x a about the view axis.
+        // (A uniform push alone barely stirs a full container; the twist is what whips the water up.)
+        glm::vec2 rr = (glm::vec2(float(in.lastX), float(in.lastY)) - centerPx) / radiusPx;
+        rr.y = -rr.y;                                  // screen y down -> up
+        if (glm::length(rr) > 1.3f) rr *= 1.3f / glm::length(rr);
+        float torque = rr.x * (-a.y) - rr.y * a.x;     // a.y is screen-down; flip to up
+        glm::vec3 alpha = -fwd * torque * 4.0f * (in.leftDown && !in.shift ? 1.f : 0.f);
+        if (glfwGetKey(win, GLFW_KEY_SPACE) == GLFW_PRESS)
+            alpha += glm::vec3(std::sin(time * 13.f), std::sin(time * 11.f + 1.f), std::cos(time * 9.f)) * 200.f;
+        float am = glm::length(alpha); if (am > 300.f) alpha *= 300.f / am;
         in.mouseVel *= 0.8f;                           // decays when the mouse stops
+        if (wantScatter) { snow.scatter(); wantScatter = false; }
 
         auto t0 = clk::now();
-        fluid.step(dt, {af.x, af.y, af.z});
+        fluid.step(dt, {af.x, af.y, af.z}, {alpha.x, alpha.y, alpha.z});
         snow.update(fluid, dt, time);
         simMs += std::chrono::duration<double, std::milli>(clk::now() - t0).count();
         time += dt;
 
-        int fw, fh; glfwGetFramebufferSize(win, &fw, &fh);
         glViewport(0, 0, fw, fh);
         glClearColor(0.07f, 0.09f, 0.16f, 1.f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glEnable(GL_DEPTH_TEST); glEnable(GL_MULTISAMPLE); glEnable(GL_PROGRAM_POINT_SIZE);
-        float fov = glm::radians(40.f);
-        glm::mat4 VP = glm::perspective(fov, float(fw) / std::max(fh, 1), 0.1f, 50.f) *
-                       glm::lookAt(eye, glm::vec3(0, -0.1f, 0), glm::vec3(0, 1, 0));
 
         // Opaque scene.
         scene.use(); scene.set("uViewProj", VP); scene.set("uEye", eye);
@@ -186,8 +214,8 @@ int main(int argc, char** argv) {
         double now = std::chrono::duration<double>(clk::now() - last).count();
         if (now > 0.5) {
             char title[160];
-            std::snprintf(title, sizeof title, "Snow Globe | %.0f fps | sim %.2f ms | N=%d | resting %d/%d",
-                          frames / now, simMs / frames, N, snow.restingCount(), snow.count());
+            std::snprintf(title, sizeof title, "Snow Globe | %.0f fps | sim %.2f ms | N=%d | vorticity %.1f | resting %d/%d",
+                          frames / now, simMs / frames, N, fluid.vorticityEps, snow.restingCount(), snow.count());
             glfwSetWindowTitle(win, title);
             last = clk::now(); frames = 0; simMs = 0;
         }

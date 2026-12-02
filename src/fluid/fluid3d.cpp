@@ -5,17 +5,20 @@
 
 using Vec3 = Fluid3D::Vec3;
 
-Fluid3D::Fluid3D(int n, float sphereRadius)
+Fluid3D::Fluid3D(int n, float sphereRadius, std::function<bool(float, float, float)> extraSolid)
     : N(n), H(1.0f / n), R(sphereRadius),
       solid(n * n * n, 0),
       u((n + 1) * n * n, 0.f), v(n * (n + 1) * n, 0.f), w(n * n * (n + 1), 0.f),
       u0(u.size()), v0(v.size()), w0(w.size()),
-      p(n * n * n, 0.f), div(n * n * n, 0.f), pTmp(n * n * n, 0.f) {
+      p(n * n * n, 0.f), div(n * n * n, 0.f), pTmp(n * n * n, 0.f),
+      cvx(n * n * n), cvy(n * n * n), cvz(n * n * n), ox(n * n * n), oy(n * n * n), oz(n * n * n), om(n * n * n) {
     for (int k = 0; k < N; ++k)
         for (int j = 0; j < N; ++j)
             for (int i = 0; i < N; ++i) {
                 float x = (i + 0.5f) * H - 0.5f, y = (j + 0.5f) * H - 0.5f, z = (k + 0.5f) * H - 0.5f;
-                solid[cidx(i, j, k)] = (x * x + y * y + z * z > R * R);
+                bool s = (x * x + y * y + z * z > R * R);
+                if (!s && extraSolid) s = extraSolid(x + 0.5f, y + 0.5f, z + 0.5f);
+                solid[cidx(i, j, k)] = s;
             }
 }
 
@@ -62,13 +65,17 @@ Vec3 Fluid3D::velocityAtRaw(const Vec3& q, const std::vector<float>& U,
 }
 Vec3 Fluid3D::velocityAt(const Vec3& q) const { return velocityAtRaw(q, u, v, w); }
 
-void Fluid3D::addAcceleration(float dt, Vec3 a) {
+void Fluid3D::addAcceleration(float dt, Vec3 a, Vec3 al) {
+    // force at position (x,y,z): a - alpha x (p - center)
+    auto fx = [&](float x, float y, float z) { return a.x - (al.y * (z - .5f) - al.z * (y - .5f)); };
+    auto fy = [&](float x, float y, float z) { return a.y - (al.z * (x - .5f) - al.x * (z - .5f)); };
+    auto fz = [&](float x, float y, float z) { return a.z - (al.x * (y - .5f) - al.y * (x - .5f)); };
     for (int k = 0; k < N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i <= N; ++i)
-        if (uOpen(i, j, k)) u[uidx(i, j, k)] += dt * a.x;
+        if (uOpen(i, j, k)) u[uidx(i, j, k)] += dt * fx(i * H, (j + .5f) * H, (k + .5f) * H);
     for (int k = 0; k < N; ++k) for (int j = 0; j <= N; ++j) for (int i = 0; i < N; ++i)
-        if (vOpen(i, j, k)) v[vidx(i, j, k)] += dt * a.y;
+        if (vOpen(i, j, k)) v[vidx(i, j, k)] += dt * fy((i + .5f) * H, j * H, (k + .5f) * H);
     for (int k = 0; k <= N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i)
-        if (wOpen(i, j, k)) w[widx(i, j, k)] += dt * a.z;
+        if (wOpen(i, j, k)) w[widx(i, j, k)] += dt * fz((i + .5f) * H, (j + .5f) * H, k * H);
 }
 
 // Semi-Lagrangian advection with an RK2 (midpoint) backtrace.
@@ -132,10 +139,70 @@ void Fluid3D::project() {
         if (wOpen(i, j, k)) w[widx(i, j, k)] -= (p[cidx(i, j, k)] - p[cidx(i, j, k - 1)]) / H;
 }
 
-void Fluid3D::addVorticityConfinement(float, float) { /* TODO: next milestone */ }
+// Cell-centered velocity (average of the two faces), then curl by central
+// differences. Out-of-range / solid neighbours contribute zero velocity.
+void Fluid3D::computeVorticity() {
+    for (int k = 0; k < N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i) {
+        int c = cidx(i, j, k);
+        cvx[c] = 0.5f * (u[uidx(i, j, k)] + u[uidx(i + 1, j, k)]);
+        cvy[c] = 0.5f * (v[vidx(i, j, k)] + v[vidx(i, j + 1, k)]);
+        cvz[c] = 0.5f * (w[widx(i, j, k)] + w[widx(i, j, k + 1)]);
+    }
+    auto at = [&](const std::vector<float>& f, int i, int j, int k) {
+        return (i < 0 || j < 0 || k < 0 || i >= N || j >= N || k >= N) ? 0.f : f[cidx(i, j, k)];
+    };
+    const float inv2h = 0.5f / H;
+    for (int k = 0; k < N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i) {
+        int c = cidx(i, j, k);
+        if (solid[c]) { ox[c] = oy[c] = oz[c] = om[c] = 0.f; continue; }
+        ox[c] = (at(cvz, i, j + 1, k) - at(cvz, i, j - 1, k) - at(cvy, i, j, k + 1) + at(cvy, i, j, k - 1)) * inv2h;
+        oy[c] = (at(cvx, i, j, k + 1) - at(cvx, i, j, k - 1) - at(cvz, i + 1, j, k) + at(cvz, i - 1, j, k)) * inv2h;
+        oz[c] = (at(cvy, i + 1, j, k) - at(cvy, i - 1, j, k) - at(cvx, i, j + 1, k) + at(cvx, i, j - 1, k)) * inv2h;
+        om[c] = std::sqrt(ox[c] * ox[c] + oy[c] * oy[c] + oz[c] * oz[c]);
+    }
+}
 
-void Fluid3D::step(float dt, Vec3 accel) {
-    addAcceleration(dt, accel);
+float Fluid3D::meanVorticity() {
+    computeVorticity();
+    double s = 0; long n = 0;
+    for (int c = 0; c < N * N * N; ++c) if (!solid[c]) { s += om[c]; ++n; }
+    return n ? float(s / n) : 0.f;
+}
+
+void Fluid3D::addVorticityConfinement(float dt, float eps) {
+    if (eps <= 0.f) return;
+    computeVorticity();
+    // Per-cell confinement force; then averaged onto the open faces.
+    std::vector<float>& fx = cvx; std::vector<float>& fy = cvy; std::vector<float>& fz = cvz;  // reuse (velocity no longer needed)
+    auto m = [&](int i, int j, int k) { return (i < 0 || j < 0 || k < 0 || i >= N || j >= N || k >= N) ? 0.f : om[cidx(i, j, k)]; };
+    const float inv2h = 0.5f / H;
+    for (int k = 0; k < N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i) {
+        int c = cidx(i, j, k);
+        fx[c] = fy[c] = fz[c] = 0.f;
+        if (solid[c]) continue;
+        float gx = (m(i + 1, j, k) - m(i - 1, j, k)) * inv2h;
+        float gy = (m(i, j + 1, k) - m(i, j - 1, k)) * inv2h;
+        float gz = (m(i, j, k + 1) - m(i, j, k - 1)) * inv2h;
+        float len = std::sqrt(gx * gx + gy * gy + gz * gz) + 1e-6f;
+        gx /= len; gy /= len; gz /= len;
+        // Fade in between thr and 2*thr so weak swirl isn't amplified into a perpetual motion machine.
+        float t = std::clamp((om[c] - vorticityThreshold) / std::max(vorticityThreshold, 1e-6f), 0.f, 1.f);
+        float wgt = eps * H * t * t * (3.f - 2.f * t);
+        fx[c] = wgt * (gy * oz[c] - gz * oy[c]);
+        fy[c] = wgt * (gz * ox[c] - gx * oz[c]);
+        fz[c] = wgt * (gx * oy[c] - gy * ox[c]);
+    }
+    for (int k = 0; k < N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i <= N; ++i)
+        if (uOpen(i, j, k)) u[uidx(i, j, k)] += dt * 0.5f * (fx[cidx(i - 1, j, k)] + fx[cidx(i, j, k)]);
+    for (int k = 0; k < N; ++k) for (int j = 0; j <= N; ++j) for (int i = 0; i < N; ++i)
+        if (vOpen(i, j, k)) v[vidx(i, j, k)] += dt * 0.5f * (fy[cidx(i, j - 1, k)] + fy[cidx(i, j, k)]);
+    for (int k = 0; k <= N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i)
+        if (wOpen(i, j, k)) w[widx(i, j, k)] += dt * 0.5f * (fz[cidx(i, j, k - 1)] + fz[cidx(i, j, k)]);
+}
+
+void Fluid3D::step(float dt, Vec3 accel, Vec3 alpha) {
+    addAcceleration(dt, accel, alpha);
+    addVorticityConfinement(dt, vorticityEps);
     advect(dt);
     project();
     float k = std::exp(-damping * dt);

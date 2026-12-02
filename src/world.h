@@ -1,5 +1,6 @@
 #pragma once
 #include <glm/glm.hpp>
+#include <cmath>
 #include <vector>
 // Shared scene layout. World space: globe is a unit sphere at the origin.
 // Fluid space: unit cube, sphere radius kFluidR centered at (.5,.5,.5).
@@ -21,6 +22,17 @@ inline const std::vector<House>& houses() {
     };
     return hs;
 }
+// True where the fluid cannot go besides the glass: the base below the ground
+// plane and the houses (walls plus the lower part of the roof). Fluid coordinates.
+inline bool isObstacle(float fx, float fy, float fz) {
+    glm::vec3 w = toWorld({fx, fy, fz});
+    if (w.y < kGroundY) return true;
+    for (auto& h : houses())
+        if (std::abs(w.x - h.x) < h.w * 0.5f && std::abs(w.z - h.z) < h.d * 0.5f && w.y < kGroundY + h.h + 0.4f * h.roofH)
+            return true;
+    return false;
+}
+
 struct Tree { float x, z, s; };
 inline const std::vector<Tree>& trees() {
     static const std::vector<Tree> ts = {

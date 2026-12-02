@@ -5,7 +5,7 @@
 
 using glm::vec3;
 
-Snow::Snow(int n, unsigned seed) : pos(n), phase(n), rest(n, 1) {
+Snow::Snow(int n, unsigned seed, bool suspended) : pos(n), phase(n), rest(n, 1), seed_(seed) {
     std::mt19937 rng(seed);
     std::uniform_real_distribution<float> U(0.f, 1.f);
     for (int i = 0; i < n; ++i) {
@@ -18,6 +18,21 @@ Snow::Snow(int n, unsigned seed) : pos(n), phase(n), rest(n, 1) {
             for (auto& h : world::houses())
                 if (std::fabs(w.x - h.x) < h.w * 0.5f && std::fabs(w.z - h.z) < h.d * 0.5f) inside = true;
             if (!inside) { pos[i] = world::toFluid(w); break; }
+        }
+    }
+    if (suspended) scatter();
+}
+
+void Snow::scatter() {
+    std::mt19937 rng(++seed_);
+    std::uniform_real_distribution<float> U(-1.f, 1.f);
+    for (size_t i = 0; i < pos.size(); ++i) {
+        for (;;) {
+            vec3 w{U(rng), U(rng), U(rng)};
+            if (glm::length(w) > 0.95f || w.y < world::kGroundY + 0.02f) continue;
+            vec3 f = world::toFluid(w);
+            if (world::isObstacle(f.x, f.y, f.z)) continue;
+            pos[i] = f; rest[i] = 0; break;
         }
     }
 }

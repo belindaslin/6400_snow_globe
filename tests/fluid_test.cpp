@@ -29,15 +29,33 @@ int main() {
     std::printf("after shake: mean|div|=%.4f  center vel=(%.3f,%.3f,%.3f)\n",
                 d.meanAbs, vel.x, vel.y, vel.z);
     if (!std::isfinite(vel.x) || std::fabs(vel.x) < 1e-4f) ++fails;
-    // Snow: starts settled, a shake lifts it, and it settles again afterwards.
-    Fluid3D g(32, world::kFluidR); Snow snow(2000);
+    // Vorticity confinement: keeps more swirl alive after a shake, but the water must still calm down.
+    float offMid = 0;
+    for (float eps : {0.f, 2.f, 4.f, 8.f}) {
+        Fluid3D c(32, world::kFluidR); c.vorticityEps = eps;
+        float mid = 0, late = 0;
+        for (int s = 0; s < 1200; ++s) {
+            c.step(1.f / 60, {s < 15 ? 30.f : 0.f, s < 15 ? 8.f : 0.f, s < 15 ? 15.f * ((s / 5) % 2 ? 1 : -1) : 0.f});
+            if (s == 299) mid = c.meanVorticity();
+            if (s == 1199) late = c.meanVorticity();
+        }
+        std::printf("vorticity eps=%3.0f: mean|omega| at 5s %.3f, at 20s %.3f\n", eps, mid, late);
+        if (eps == 0.f) offMid = mid;
+        if (eps == 4.f && !(mid > 2.f * offMid && late < 0.2f)) { std::puts("  FAIL: default eps should keep swirl longer yet still decay"); ++fails; }
+        if (!std::isfinite(late)) ++fails;
+    }
+    // Snow: starts settled; twisting the globe spreads flakes through its volume; then they settle again.
+    Fluid3D g(32, world::kFluidR, world::isObstacle); g.vorticityEps = 4.f; Snow snow(2000);
     int start = snow.restingCount(); float t = 0; const float dt = 1.f / 60;
-    for (int s = 0; s < 30; ++s, t += dt) { g.step(dt, {s < 20 ? 15.f : 0.f, 3.f, s < 20 ? 8.f : 0.f}); snow.update(g, dt, t); }
-    int afterShake = snow.restingCount();
-    for (int s = 0; s < 60 * 40; ++s, t += dt) { g.step(dt, {0, 0, 0}); snow.update(g, dt, t); }
+    std::vector<glm::vec3> wp; int aloft = 0;
+    for (int s = 0; s < 60 * 40; ++s, t += dt) {
+        glm::vec3 al = s < 90 ? glm::vec3(std::sin(t * 13.f), std::sin(t * 11.f + 1.f), std::cos(t * 9.f)) * 200.f : glm::vec3(0);
+        g.step(dt, {0, 0, 0}, {al.x, al.y, al.z}); snow.update(g, dt, t);
+        if (s == 179) { snow.worldPositions(wp); for (auto& p : wp) aloft += p.y > -0.3f; }
+    }
     int settled = snow.restingCount();
-    std::printf("snow resting: start %d, after shake %d, after 40s %d (of 2000)\n", start, afterShake, settled);
-    if (start < 1990 || afterShake > start * 3 / 4 || settled < 1700) ++fails;
+    std::printf("snow: resting at start %d; above lower third 3s after twist %d; resting after 40s %d (of 2000)\n", start, aloft, settled);
+    if (start < 1990 || aloft < 700 || settled < 1900) ++fails;
     std::puts(fails ? "FAIL" : "PASS");
     return fails;
 }
