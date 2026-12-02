@@ -13,6 +13,7 @@ public:
     int count() const { return int(pos.size()); }
     int restingCount() const;
     void worldPositions(std::vector<glm::vec3>& out) const;
+    void vorticities(const Fluid3D& fluid, std::vector<float>& out) const;   // |omega| at each flake
 
     float fallSpeed = 0.04f;      // fluid units / s
     float flutterAmp = 0.025f;

@@ -31,7 +31,9 @@ public:
     void project();
     // Fedkiw et al.: f = eps * h * (N x omega), N = grad|omega| / |grad|omega||.
     void addVorticityConfinement(float dt, float eps);
-    float meanVorticity();   // mean |omega| over fluid cells (diagnostic)
+    float meanVorticity();
+    bool trackVorticity = false;                 // keep |omega| up to date for visualization
+    float vorticityAt(const Vec3& p) const;      // |omega| of the cell containing p (needs trackVorticity)   // mean |omega| over fluid cells (diagnostic)
 
     // Velocity at a world position (trilinear). Used by snow particles.
     Vec3 velocityAt(const Vec3& p) const;

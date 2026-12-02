@@ -84,3 +84,8 @@ void Snow::worldPositions(std::vector<glm::vec3>& out) const {
     out.resize(pos.size());
     for (size_t i = 0; i < pos.size(); ++i) out[i] = world::toWorld(pos[i]);
 }
+
+void Snow::vorticities(const Fluid3D& fluid, std::vector<float>& out) const {
+    out.resize(pos.size());
+    for (size_t i = 0; i < pos.size(); ++i) out[i] = fluid.vorticityAt({pos[i].x, pos[i].y, pos[i].z});
+}

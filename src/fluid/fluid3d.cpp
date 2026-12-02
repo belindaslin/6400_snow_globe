@@ -162,6 +162,11 @@ void Fluid3D::computeVorticity() {
     }
 }
 
+float Fluid3D::vorticityAt(const Vec3& q) const {
+    int i = std::clamp(int(q.x / H), 0, N - 1), j = std::clamp(int(q.y / H), 0, N - 1), k = std::clamp(int(q.z / H), 0, N - 1);
+    return om[cidx(i, j, k)];
+}
+
 float Fluid3D::meanVorticity() {
     computeVorticity();
     double s = 0; long n = 0;
@@ -205,6 +210,7 @@ void Fluid3D::step(float dt, Vec3 accel, Vec3 alpha) {
     addVorticityConfinement(dt, vorticityEps);
     advect(dt);
     project();
+    if (trackVorticity) computeVorticity();
     float k = std::exp(-damping * dt);
     for (auto& x : u) x *= k;
     for (auto& x : v) x *= k;

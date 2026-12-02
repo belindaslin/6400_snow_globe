@@ -40,11 +40,17 @@ void main(){   // placeholder: rim-weighted tint; real Fresnel/refraction comes 
   o=vec4(c+s, 0.07+0.55*f+s);
 })";
 static const char* kSnowVS = R"(#version 410 core
-layout(location=0) in vec3 aPos; uniform mat4 uViewProj; uniform float uSize;
-void main(){ gl_Position=uViewProj*vec4(aPos,1); gl_PointSize=uSize/gl_Position.w; })";
+layout(location=0) in vec3 aPos; layout(location=1) in float aVort;
+uniform mat4 uViewProj; uniform float uSize; out float vVort;
+void main(){ gl_Position=uViewProj*vec4(aPos,1); gl_PointSize=uSize/gl_Position.w; vVort=aVort; })";
 static const char* kSnowFS = R"(#version 410 core
-out vec4 o;
-void main(){ float d=length(gl_PointCoord-0.5)*2.0; float a=smoothstep(1.0,0.4,d); if(a<0.01) discard; o=vec4(1.0,1.0,1.0,0.95*a); })";
+in float vVort; out vec4 o; uniform float uShowVort;
+void main(){ float d=length(gl_PointCoord-0.5)*2.0; float a=smoothstep(1.0,0.4,d); if(a<0.01) discard;
+  // swirl heat-map: white (calm) -> yellow -> red (strong eddy)
+  float t=clamp(vVort/1.5,0.0,1.0);
+  vec3 hot=mix(vec3(1.0,0.95,0.3),vec3(1.0,0.1,0.05),smoothstep(0.4,1.0,t));
+  vec3 c=mix(vec3(1.0),hot,smoothstep(0.05,0.35,t));
+  o=vec4(mix(vec3(1.0),c,uShowVort),0.95*a); })";
 
 struct Input {
     float yaw = 0.6f, pitch = 0.25f, dist = 4.2f;
@@ -86,10 +92,12 @@ int main(int argc, char** argv) {
         }
     });
     glfwSetWindowUserPointer(win, nullptr);
+    static bool* showVortPtr = nullptr;
     static bool* scatterFlag = nullptr;
     static float* epsPtr = nullptr;   // set below, used by the key callback
     glfwSetKeyCallback(win, [](GLFWwindow*, int key, int, int action, int) {
         if (action != GLFW_PRESS || !epsPtr) return;
+        if (key == GLFW_KEY_C && showVortPtr) *showVortPtr = !*showVortPtr;
         if (key == GLFW_KEY_R && scatterFlag) *scatterFlag = true;
         if (key == GLFW_KEY_V) *epsPtr = (*epsPtr > 0.f) ? 0.f : 4.f;                 // toggle vorticity confinement
         if (key == GLFW_KEY_RIGHT_BRACKET && *epsPtr > 0.f) *epsPtr = std::min(*epsPtr * 1.25f, 5.f);   // >5 goes unstable (see test)
@@ -118,9 +126,14 @@ int main(int argc, char** argv) {
     Fluid3D fluid(N, world::kFluidR, world::isObstacle);
     fluid.vorticityEps = 4.f; epsPtr = &fluid.vorticityEps;
     bool wantScatter = false; scatterFlag = &wantScatter;
+    bool showVort = true; showVortPtr = &showVort; fluid.trackVorticity = true;
+    GLuint vortVbo; glGenBuffers(1, &vortVbo); glBindVertexArray(snowVao); glBindBuffer(GL_ARRAY_BUFFER, vortVbo);
+    glBufferData(GL_ARRAY_BUFFER, flakes * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
+    glEnableVertexAttribArray(1); glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, sizeof(float), nullptr);
+    std::vector<float> flakeVort;
     Snow snow(flakes, 1, true);
     std::vector<glm::vec3> flakeWorld;
-    std::printf("N=%d flakes=%d  | left-drag: shake  right-drag / shift+left: orbit  scroll: zoom  space: kick  R: re-scatter snow  V: vorticity on/off  [ ]: strength  esc: quit\n", N, flakes);
+    std::printf("N=%d flakes=%d  | left-drag: shake  right-drag / shift+left: orbit  scroll: zoom  space: kick  R: re-scatter snow  V: vorticity on/off  C: color snow by swirl  [ ]: strength  esc: quit\n", N, flakes);
 
     using clk = std::chrono::steady_clock;
     auto last = clk::now(); double simMs = 0, titleT = 0; int frames = 0; float time = 0;
@@ -200,7 +213,10 @@ int main(int argc, char** argv) {
         snow.worldPositions(flakeWorld);
         glBindBuffer(GL_ARRAY_BUFFER, snowVbo);
         glBufferSubData(GL_ARRAY_BUFFER, 0, flakeWorld.size() * sizeof(glm::vec3), flakeWorld.data());
-        snowSh.use(); snowSh.set("uViewProj", VP);
+        snow.vorticities(fluid, flakeVort);
+        glBindBuffer(GL_ARRAY_BUFFER, vortVbo);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, flakeVort.size() * sizeof(float), flakeVort.data());
+        snowSh.use(); snowSh.set("uViewProj", VP); snowSh.set("uShowVort", showVort ? 1.f : 0.f);
         snowSh.set("uSize", 0.022f * fh / (2.f * std::tan(fov * 0.5f)));
         glBindVertexArray(snowVao); glDrawArrays(GL_POINTS, 0, flakes);
         glass.use(); glass.set("uViewProj", VP); glass.set("uEye", eye); glass.set("uModel", glm::mat4(1));
@@ -214,8 +230,8 @@ int main(int argc, char** argv) {
         double now = std::chrono::duration<double>(clk::now() - last).count();
         if (now > 0.5) {
             char title[160];
-            std::snprintf(title, sizeof title, "Snow Globe | %.0f fps | sim %.2f ms | N=%d | vorticity %.1f | resting %d/%d",
-                          frames / now, simMs / frames, N, fluid.vorticityEps, snow.restingCount(), snow.count());
+            std::snprintf(title, sizeof title, "Snow Globe | %.0f fps | sim %.2f ms | N=%d | vorticity %.1f (V) | swirl colors %s (C) | resting %d/%d",
+                          frames / now, simMs / frames, N, fluid.vorticityEps, showVort ? "on" : "off", snow.restingCount(), snow.count());
             glfwSetWindowTitle(win, title);
             last = clk::now(); frames = 0; simMs = 0;
         }
