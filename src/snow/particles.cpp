@@ -5,11 +5,15 @@
 
 using glm::vec3;
 
-Snow::Snow(int n, unsigned seed, bool suspended) : pos(n), phase(n), rest(n, 1), seed_(seed) {
+Snow::Snow(int count, unsigned seed, bool suspended, int glitter)
+    : pos(count + glitter), vel(count + glitter, vec3(0)), normal(count + glitter), kind(count + glitter, 0),
+      phase(count + glitter), rest(count + glitter, 1), seed_(seed) {
     std::mt19937 rng(seed);
     std::uniform_real_distribution<float> U(0.f, 1.f);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < count + glitter; ++i) {
+        kind[i] = i >= count;
         phase[i] = {U(rng) * 6.28f, U(rng) * 6.28f};
+        normal[i] = glm::normalize(vec3(U(rng) - 0.5f, U(rng) - 0.5f, U(rng) - 0.5f) + vec3(0, 1e-3f, 0));
         // Start settled on the ground and roofs.
         float r = world::kGroundRadius * 0.97f * std::sqrt(U(rng)), a = U(rng) * 6.2832f;
         vec3 w{r * std::cos(a), 0.f, r * std::sin(a)};
@@ -28,19 +32,13 @@ void Snow::scatter() {
             if (glm::length(w) > 0.95f || w.y < world::kGroundY + 0.02f) continue;
             vec3 f = world::toFluid(w);
             if (world::isObstacle(f.x, f.y, f.z)) continue;
-            pos[i] = f; rest[i] = 0; break;
+            pos[i] = f; vel[i] = vec3(0); rest[i] = 0; break;
         }
     }
 }
 
 int Snow::restingCount() const {
     int c = 0; for (auto r : rest) c += r; return c;
-}
-
-vec3 Snow::velocity(const Fluid3D& f, const vec3& x, float t, const glm::vec2& ph) const {
-    auto u = f.velocityAt({x.x, x.y, x.z});
-    return vec3(u.x, u.y, u.z) + vec3(0.f, -fallSpeed, 0.f) +
-           flutterAmp * vec3(std::sin(2.1f * t + ph.x), 0.f, std::cos(1.7f * t + ph.y));
 }
 
 // Land on the roofs / ground (on their visible surfaces) and stay inside the glass.
@@ -56,21 +54,29 @@ void Snow::collide(vec3& x, bool& rest) const {
     x = world::toFluid(w);
 }
 
-void Snow::update(const Fluid3D& fluid, float dt, float time) {
+void Snow::update(const Fluid3D& fluid, float dt, float time, vec3 frameAccel, vec3 alpha) {
+    kinds[0].settle = fallSpeed; kinds[0].flutter = flutterAmp; kinds[0].release = releaseSpeed;
     for (size_t i = 0; i < pos.size(); ++i) {
+        const Kind& K = kinds[kind[i]];
         vec3 x = pos[i];
+        auto uf = fluid.velocityAt({x.x, x.y, x.z});
+        vec3 u(uf.x, uf.y, uf.z);
         if (rest[i]) {
-            auto u = fluid.velocityAt({x.x, x.y, x.z});
-            if (std::sqrt(u.x * u.x + u.y * u.y + u.z * u.z) > releaseSpeed) {
-                rest[i] = 0; x.y += 0.004f;   // lift off
-            } else continue;
+            if (glm::length(u) <= K.release) continue;
+            rest[i] = 0; vel[i] = u; x.y += 0.004f;   // lift off
         }
-        vec3 k1 = velocity(fluid, x, time, phase[i]);
-        vec3 k2 = velocity(fluid, x + 0.5f * dt * k1, time + 0.5f * dt, phase[i]);
-        x += dt * k2;
+        // Semi-implicit drag (stable for any tau), then the relative push from shaking and settling.
+        vec3 f = K.beta * (frameAccel - glm::cross(alpha, x - vec3(0.5f))) - vec3(0.f, K.settle / K.tau, 0.f);
+        vel[i] = (vel[i] + dt * (u / K.tau + f)) / (1.f + dt / K.tau);
+        x += dt * (vel[i] + K.flutter * vec3(std::sin(2.1f * time + phase[i].x), 0.f, std::cos(1.7f * time + phase[i].y)));
+        // Tumbling: the face turns with half the local vorticity plus a slow spin of its own.
+        auto w = fluid.vorticityVecAt({x.x, x.y, x.z});
+        vec3 spin = 0.5f * vec3(w.x, w.y, w.z) + 2.f * vec3(std::sin(phase[i].x), std::cos(phase[i].y), std::sin(phase[i].x + phase[i].y));
+        normal[i] = glm::normalize(normal[i] + dt * glm::cross(spin, normal[i]));
         bool r = false;
         collide(x, r);
         rest[i] = r;
+        if (r) vel[i] = vec3(0);
         pos[i] = x;
     }
 }
@@ -80,7 +86,9 @@ void Snow::worldPositions(std::vector<glm::vec3>& out) const {
     for (size_t i = 0; i < pos.size(); ++i) out[i] = world::toWorld(pos[i]);
 }
 
-void Snow::vorticities(const Fluid3D& fluid, std::vector<float>& out) const {
-    out.resize(pos.size());
-    for (size_t i = 0; i < pos.size(); ++i) out[i] = fluid.vorticityAt({pos[i].x, pos[i].y, pos[i].z});
+void Snow::renderData(const Fluid3D& fluid, std::vector<glm::vec4>& color, std::vector<vec3>& nrm) const {
+    color.resize(pos.size());
+    nrm = normal;
+    for (size_t i = 0; i < pos.size(); ++i)
+        color[i] = {fluid.vorticityAt({pos[i].x, pos[i].y, pos[i].z}), float(kind[i]), phase[i].x / 6.28f, 1.f};
 }

@@ -12,7 +12,7 @@ namespace GLOO {
 // streams flake positions to its point-cloud child every frame.
 class GlobeNode : public SceneNode {
  public:
-  GlobeNode(int grid_n, int flakes);
+  GlobeNode(int grid_n, int flakes, int glitter);
   void Update(double delta_time) override;
 
   Fluid3D fluid;

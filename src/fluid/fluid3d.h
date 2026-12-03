@@ -33,6 +33,7 @@ public:
     void addVorticityConfinement(float dt, float eps);
     float meanVorticity();
     bool trackVorticity = false;                 // keep |omega| up to date for visualization
+    Vec3 vorticityVecAt(const Vec3& p) const;    // omega of the cell containing p (needs trackVorticity)
     float vorticityAt(const Vec3& p) const;      // |omega| of the cell containing p (needs trackVorticity)   // mean |omega| over fluid cells (diagnostic)
 
     // Velocity at a world position (trilinear). Used by snow particles.

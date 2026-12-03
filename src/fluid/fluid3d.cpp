@@ -270,6 +270,12 @@ void Fluid3D::computeVorticity() {
     }
 }
 
+Vec3 Fluid3D::vorticityVecAt(const Vec3& q) const {
+    int i = std::clamp(int(q.x / H), 0, N - 1), j = std::clamp(int(q.y / H), 0, N - 1), k = std::clamp(int(q.z / H), 0, N - 1);
+    int c = cidx(i, j, k);
+    return {ox[c], oy[c], oz[c]};
+}
+
 float Fluid3D::vorticityAt(const Vec3& q) const {
     int i = std::clamp(int(q.x / H), 0, N - 1), j = std::clamp(int(q.y / H), 0, N - 1), k = std::clamp(int(q.z / H), 0, N - 1);
     return om[cidx(i, j, k)];

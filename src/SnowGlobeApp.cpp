@@ -126,7 +126,7 @@ void SnowGlobeApp::SetupScene() {
   root.AddChild(std::move(sky));
 
   // Snow, then the glass, which refracts the rendered interior in a post-process.
-  auto globe = make_unique<GlobeNode>(grid_n_, flakes_);
+  auto globe = make_unique<GlobeNode>(grid_n_, flakes_, glitter_);
   globe->camera = camera_ptr;
   globe_ = globe.get();
   root.AddChild(std::move(globe));
@@ -142,7 +142,8 @@ void SnowGlobeApp::DrawGUI() {
   ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
   ImGui::Begin("Snow Globe");
   ImGui::Text("%.0f fps | sim %.2f ms | N=%d", ImGui::GetIO().Framerate, globe_->sim_ms, grid_n_);
-  ImGui::Text("resting flakes %d / %d", globe_->snow.restingCount(), globe_->snow.count());
+  ImGui::Text("resting %d / %d (snow %d, glitter %d)", globe_->snow.restingCount(), globe_->snow.count(),
+              flakes_, glitter_);
   ImGui::Checkbox("PCG pressure solve (else Jacobi)", &globe_->fluid.useCG);
   ImGui::SameLine();
   ImGui::Text("%d iters, mean|div| %.4f", globe_->fluid.lastIters, globe_->fluid.divergence().meanAbs);
@@ -150,8 +151,13 @@ void SnowGlobeApp::DrawGUI() {
   bool vort_on = globe_->fluid.vorticityEps > 0.f;
   if (ImGui::Checkbox("vorticity confinement", &vort_on)) globe_->fluid.vorticityEps = vort_on ? 4.f : 0.f;
   if (vort_on) ImGui::SliderFloat("strength", &globe_->fluid.vorticityEps, 0.5f, 5.f);   // >5 goes unstable
-  bool swirl = globe_->snow_shader->show_vorticity > 0.f;
-  if (ImGui::Checkbox("color snow by swirl", &swirl)) globe_->snow_shader->show_vorticity = swirl ? 1.f : 0.f;
+  int swirl = globe_->snow_shader->show_vorticity > 0.f;
+  ImGui::Text("particles:");
+  ImGui::SameLine();
+  ImGui::RadioButton("natural", &swirl, 0);
+  ImGui::SameLine();
+  ImGui::RadioButton("swirl colors", &swirl, 1);
+  globe_->snow_shader->show_vorticity = float(swirl);
   if (ImGui::Button("re-scatter snow")) globe_->snow.scatter();
   ImGui::Text("glass:");
   ImGui::SameLine();

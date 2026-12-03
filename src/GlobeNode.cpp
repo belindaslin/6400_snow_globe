@@ -12,8 +12,8 @@
 #include "world.h"
 
 namespace GLOO {
-GlobeNode::GlobeNode(int grid_n, int flakes)
-    : fluid(grid_n, world::kFluidR, world::isObstacle), snow(flakes, 1, true) {
+GlobeNode::GlobeNode(int grid_n, int flakes, int glitter)
+    : fluid(grid_n, world::kFluidR, world::isObstacle), snow(flakes, 1, true, glitter) {
   fluid.vorticityEps = 4.f;
   fluid.trackVorticity = true;
   snow_shader = std::make_shared<GlobeShader>("snow");
@@ -28,12 +28,12 @@ GlobeNode::GlobeNode(int grid_n, int flakes)
 void GlobeNode::UploadFlakes() {
   auto pos = make_unique<PositionArray>();
   snow.worldPositions(*pos);
-  std::vector<float> vort;
-  snow.vorticities(fluid, vort);
   auto col = make_unique<ColorArray>();
-  for (float w : vort) col->emplace_back(w, 0.f, 0.f, 1.f);
+  auto nrm = make_unique<NormalArray>();
+  snow.renderData(fluid, *col, *nrm);
   flakes_vo_->UpdatePositions(std::move(pos));
   flakes_vo_->UpdateColors(std::move(col));
+  flakes_vo_->UpdateNormals(std::move(nrm));
 }
 
 void GlobeNode::Update(double dt) {
@@ -83,7 +83,7 @@ void GlobeNode::Update(double dt) {
     mouse_vel_ *= 0.8f;
     if (!std::isfinite(af.x + af.y + af.z + alpha.x + alpha.y + alpha.z)) af = alpha = glm::vec3(0);  // never poison the fluid
     fluid.step(h, {af.x, af.y, af.z}, {alpha.x, alpha.y, alpha.z});
-    snow.update(fluid, h, t);
+    snow.update(fluid, h, t, af, alpha);   // particles denser than water feel the shaking too
   }
   UploadFlakes();
   sim_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
