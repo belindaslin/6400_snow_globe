@@ -13,7 +13,8 @@ Snow::Snow(int n, unsigned seed, bool suspended) : pos(n), phase(n), rest(n, 1),
         // Start settled on the ground, outside the house footprints.
         for (;;) {
             float r = world::kGroundRadius * 0.97f * std::sqrt(U(rng)), a = U(rng) * 6.2832f;
-            vec3 w{r * std::cos(a), world::kGroundY, r * std::sin(a)};
+            vec3 w{r * std::cos(a), 0.f, r * std::sin(a)};
+            w.y = world::restHeight(w.x, w.z);
             bool inside = false;
             for (auto& h : world::houses())
                 if (std::fabs(w.x - h.x) < h.w * 0.5f && std::fabs(w.z - h.z) < h.d * 0.5f) inside = true;
@@ -47,15 +48,11 @@ vec3 Snow::velocity(const Fluid3D& f, const vec3& x, float t, const glm::vec2& p
            flutterAmp * vec3(std::sin(2.1f * t + ph.x), 0.f, std::cos(1.7f * t + ph.y));
 }
 
-// Land on the ground / house roofs and stay inside the glass.
+// Land on the roofs / ground (on their visible surfaces) and stay inside the glass.
 void Snow::collide(vec3& x, bool& rest) const {
     vec3 w = world::toWorld(x);
-    for (auto& h : world::houses()) {
-        float top = world::kGroundY + h.h;
-        if (std::fabs(w.x - h.x) < h.w * 0.5f && std::fabs(w.z - h.z) < h.d * 0.5f &&
-            w.y < top && w.y > world::kGroundY) { w.y = top; rest = true; }
-    }
-    if (w.y <= world::kGroundY) { w.y = world::kGroundY; rest = true; }
+    float y = world::restHeight(w.x, w.z);
+    if (w.y <= y) { w.y = y; rest = true; }
     float len = glm::length(w);
     if (len > 0.97f) w *= 0.97f / len;
     x = world::toFluid(w);

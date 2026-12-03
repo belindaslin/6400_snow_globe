@@ -1,5 +1,6 @@
 #pragma once
 #include <glm/glm.hpp>
+#include <algorithm>
 #include <cmath>
 #include <vector>
 // Shared scene layout. World space: globe is a unit sphere at the origin.
@@ -8,6 +9,7 @@ namespace world {
 constexpr float kFluidR = 0.48f;
 constexpr float kGroundY = -0.6f;     // top of the base / village platform (world)
 constexpr float kGroundRadius = 0.8f; // sqrt(1 - 0.6^2)
+constexpr float kGroundTop = kGroundY + 0.012f;   // top face of the snowy ground disk
 
 inline glm::vec3 toWorld(const glm::vec3& f) { return (f - 0.5f) / kFluidR; }
 inline glm::vec3 toFluid(const glm::vec3& w) { return w * kFluidR + 0.5f; }
@@ -31,6 +33,17 @@ inline bool isObstacle(float fx, float fy, float fz) {
         if (std::abs(w.x - h.x) < h.w * 0.5f && std::abs(w.z - h.z) < h.d * 0.5f && w.y < kGroundY + h.h + 0.4f * h.roofH)
             return true;
     return false;
+}
+
+// Height where a settled flake sits at (x, z): on a pyramid roof (square, 1.25x the walls,
+// apex roofH above the wall top) or on the ground disk, just above the visible surface.
+inline float restHeight(float x, float z) {
+    float y = kGroundTop;
+    for (auto& h : houses()) {
+        float u = std::abs(x - h.x) / (0.625f * h.w), v = std::abs(z - h.z) / (0.625f * h.d);
+        if (u < 1.f && v < 1.f) y = std::max(y, kGroundY + h.h + h.roofH * (1.f - std::max(u, v)));
+    }
+    return y + 0.004f;
 }
 
 struct Tree { float x, z, s; };

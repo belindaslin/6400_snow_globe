@@ -1,6 +1,9 @@
 #include "SnowGlobeApp.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <imgui.h>
+
+#include "GlobeNode.hpp"
 
 #include "gloo/cameras/ArcBallCameraNode.hpp"
 #include "gloo/components/CameraComponent.hpp"
@@ -27,6 +30,7 @@ void SnowGlobeApp::SetupScene() {
   camera->Calibrate();
   for (size_t i = 0; i < camera->GetChildrenCount(); ++i) camera->GetChild(i).SetActive(false);  // hide axes
   scene_->ActivateCamera(camera->GetComponentPtr<CameraComponent>());
+  const CameraComponent* camera_ptr = camera->GetComponentPtr<CameraComponent>();
   root.AddChild(std::move(camera));
 
   // Lights: soft ambient plus a shadow-casting sun from the upper front-right.
@@ -57,7 +61,7 @@ void SnowGlobeApp::SetupScene() {
   const float y0 = world::kGroundY;
   const glm::mat4 I(1.f);
   add(ToVertexObject(geom::cylinder(0.95f, -1.25f, y0, 64)), I, {0.35f, 0.22f, 0.12f});
-  add(ToVertexObject(geom::cylinder(world::kGroundRadius, y0, y0 + 0.012f, 64)), I, {0.92f, 0.94f, 0.98f});
+  add(ToVertexObject(geom::cylinder(world::kGroundRadius, y0, world::kGroundTop, 64)), I, {0.92f, 0.94f, 0.98f});
   auto box = ToVertexObject(geom::box(0.5f, 0.5f, 0.5f)), roof = ToVertexObject(geom::cone(0.7071f, 1.f, 4));
   for (auto& h : world::houses()) {
     add(box, glm::scale(glm::translate(I, {h.x, y0 + h.h * 0.5f, h.z}), {h.w, h.h, h.d}), h.wall);
@@ -74,10 +78,29 @@ void SnowGlobeApp::SetupScene() {
     }
   }
 
-  // Glass goes last: the renderer draws transparent nodes in scene order.
+  // Snow and glass go last: the renderer draws transparent nodes in scene order.
+  auto globe = make_unique<GlobeNode>(grid_n_, flakes_);
+  globe->camera = camera_ptr;
+  globe_ = globe.get();
+  root.AddChild(std::move(globe));
   auto glass = make_unique<SceneNode>();
   glass->CreateComponent<ShadingComponent>(std::make_shared<GlobeShader>("glass"));
   glass->CreateComponent<RenderingComponent>(ToVertexObject(geom::sphere(1.f, 48, 96)));
   root.AddChild(std::move(glass));
+}
+
+void SnowGlobeApp::DrawGUI() {
+  ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
+  ImGui::Begin("Snow Globe");
+  ImGui::Text("%.0f fps | sim %.2f ms | N=%d", ImGui::GetIO().Framerate, globe_->sim_ms, grid_n_);
+  ImGui::Text("resting flakes %d / %d", globe_->snow.restingCount(), globe_->snow.count());
+  ImGui::TextDisabled("left-drag: shake   right-drag: orbit   scroll: zoom   space: kick");
+  bool vort_on = globe_->fluid.vorticityEps > 0.f;
+  if (ImGui::Checkbox("vorticity confinement", &vort_on)) globe_->fluid.vorticityEps = vort_on ? 4.f : 0.f;
+  if (vort_on) ImGui::SliderFloat("strength", &globe_->fluid.vorticityEps, 0.5f, 5.f);   // >5 goes unstable
+  bool swirl = globe_->snow_shader->show_vorticity > 0.f;
+  if (ImGui::Checkbox("color snow by swirl", &swirl)) globe_->snow_shader->show_vorticity = swirl ? 1.f : 0.f;
+  if (ImGui::Button("re-scatter snow")) globe_->snow.scatter();
+  ImGui::End();
 }
 }  // namespace GLOO

@@ -138,7 +138,7 @@ void ArcBallCameraNode::ArcBallRotation(glm::dvec2 pos) {
       return;
     }
 
-    float angle = 2.0f * acos(dotprod);
+    float angle = 2.0f * acos(glm::clamp(dotprod, -1.f, 1.f));  // rounding can give 1+eps -> NaN
 
     GetTransform().SetRotation(glm::angleAxis(angle, axis) * start_rotation_);
   }

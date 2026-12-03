@@ -42,5 +42,5 @@ add_executable(fluid_test tests/fluid_test.cpp)
 target_link_libraries(fluid_test PRIVATE fluid)
 
 # App on the gloo framework (OpenGL 3.3 core).
-add_executable(snowglobe src/main.cpp src/SnowGlobeApp.cpp src/render/GlobeShader.cpp)
+add_executable(snowglobe src/main.cpp src/SnowGlobeApp.cpp src/GlobeNode.cpp src/render/GlobeShader.cpp)
 target_link_libraries(snowglobe PRIVATE gloo fluid)
