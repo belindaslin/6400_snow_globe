@@ -1,25 +1,9 @@
 #pragma once
-#include "render/gl.h"
 #include <glm/glm.hpp>
 #include <cmath>
 #include <vector>
 
 struct Vertex { glm::vec3 p, n; };
-
-class Mesh {
-public:
-    void upload(const std::vector<Vertex>& v) {
-        count = GLsizei(v.size());
-        glGenVertexArrays(1, &vao); glGenBuffers(1, &vbo);
-        glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(Vertex), v.data(), GL_STATIC_DRAW);
-        glEnableVertexAttribArray(0); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)0);
-        glEnableVertexAttribArray(1); glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)sizeof(glm::vec3));
-    }
-    void draw() const { glBindVertexArray(vao); glDrawArrays(GL_TRIANGLES, 0, count); }
-private:
-    GLuint vao = 0, vbo = 0; GLsizei count = 0;
-};
 
 namespace geom {
 using glm::vec3;

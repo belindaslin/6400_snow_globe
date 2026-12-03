@@ -43,17 +43,11 @@ void ArcBallCameraNode::Update(double delta_time) {
     }
     PlaneTranslation(InputManager::GetInstance().GetCursorPosition());
     prev_released = false;
-  } else if (input_manager.IsLeftMousePressed()) {
+  } else if (input_manager.IsRightMousePressed()) {  // snow globe: left-drag shakes, right-drag orbits
     if (prev_released) {
       mouse_start_click_ = InputManager::GetInstance().GetCursorPosition();
     }
     ArcBallRotation(InputManager::GetInstance().GetCursorPosition());
-    prev_released = false;
-  } else if (input_manager.IsRightMousePressed()) {
-    if (prev_released) {
-      mouse_start_click_ = InputManager::GetInstance().GetCursorPosition();
-    }
-    DistanceZoom(InputManager::GetInstance().GetCursorPosition());
     prev_released = false;
   } else if (InputManager::GetInstance().IsKeyPressed('A')) {
     if (prev_released) {

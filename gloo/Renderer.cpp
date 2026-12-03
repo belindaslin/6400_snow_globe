@@ -17,7 +17,7 @@ namespace {
 const size_t kShadowWidth = 4096;
 const size_t kShadowHeight = 4096;
 const glm::mat4 kLightProjection =
-    glm::ortho(-20.0f, 20.0f, -20.0f, 20.0f, 1.0f, 80.0f);
+    glm::ortho(-1.6f, 1.6f, -1.6f, 1.6f, 0.5f, 8.0f);  // fits the globe
 }  // namespace
 
 namespace GLOO {
@@ -38,7 +38,7 @@ Renderer::Renderer(Application& application) : application_(application) {
 }
 
 void Renderer::SetRenderingOptions() const {
-  GL_CHECK(glClearColor(0.0f, 0.0f, 0.0f, 0.0f));
+  GL_CHECK(glClearColor(0.07f, 0.09f, 0.16f, 1.0f));
 
   // Enable depth test.
   GL_CHECK(glEnable(GL_DEPTH_TEST));
@@ -52,9 +52,6 @@ void Renderer::SetRenderingOptions() const {
 void Renderer::Render(const Scene& scene) const {
   SetRenderingOptions();
   RenderScene(scene);
-  // TODO: When debugging your shadow map, call DebugShadowMap to render a
-  // quad at the bottom left corner to display the shadow map.
-  DebugShadowMap();
 }
 
 void Renderer::RenderShadow(const RenderingInfo& rendering_info,

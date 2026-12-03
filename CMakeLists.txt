@@ -41,10 +41,6 @@ target_compile_options(fluid PRIVATE -Wall -Wextra)
 add_executable(fluid_test tests/fluid_test.cpp)
 target_link_libraries(fluid_test PRIVATE fluid)
 
-# App: macOS caps OpenGL at 4.1 core (no compute shaders), so target that.
-add_executable(snowglobe src/main.cpp)
-target_link_libraries(snowglobe PRIVATE fluid glfw glm::glm)
-if(APPLE)
-  target_compile_definitions(snowglobe PRIVATE GL_SILENCE_DEPRECATION)
-  target_link_libraries(snowglobe PRIVATE "-framework OpenGL")
-endif()
+# App on the gloo framework (OpenGL 3.3 core).
+add_executable(snowglobe src/main.cpp src/SnowGlobeApp.cpp)
+target_link_libraries(snowglobe PRIVATE gloo fluid)
