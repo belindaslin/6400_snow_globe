@@ -11,10 +11,13 @@
 // sinks faster, and tumbles (its flat face's normal turns with the local swirl).
 class Snow {
 public:
+    // tau from Stokes drag, rho d^2 / (18 mu), for ~0.5 mm plastic snow and ~1 mm PET glitter in
+    // glycerin-thickened water: a few hundredths of a second. Much larger values centrifuge the
+    // particles out of every eddy and pin them to the glass.
     struct Kind { float tau, settle, beta, flutter, release; };
     Kind kinds[2] = {
-        {0.08f, 0.04f, 0.10f, 0.025f, 0.10f},   // snow
-        {0.40f, 0.08f, 0.30f, 0.006f, 0.15f},   // glitter
+        {0.01f, 0.04f, 0.10f, 0.025f, 0.10f},   // snow
+        {0.03f, 0.08f, 0.30f, 0.006f, 0.15f},   // glitter
     };
     Snow(int count, unsigned seed = 1, bool suspended = false, int glitter = 0);   // count snow + glitter
     void scatter();   // fill the globe with falling particles
