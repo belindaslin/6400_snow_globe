@@ -26,6 +26,11 @@ class ShaderProgram : public IBindable {
   void Unbind() const override;
   GLint GetAttributeLocation(const std::string& name) const;
 
+  // Transparent shaders skip the shadow/lighting passes and are drawn last, once, alpha-blended.
+  virtual bool IsTransparent() const {
+    return false;
+  }
+
   // The following Set* methods are called by the renderer, thus const.
   virtual void SetTargetNode(const SceneNode& node,
                              const glm::mat4& local_to_world_mat) const {

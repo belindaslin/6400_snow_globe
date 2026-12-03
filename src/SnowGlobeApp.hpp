@@ -2,7 +2,7 @@
 #include "gloo/Application.hpp"
 
 namespace GLOO {
-// Snow globe scene on the gloo framework: camera, lights, base and village.
+// Snow globe scene on the gloo framework: camera, lights, base, village and glass.
 class SnowGlobeApp : public Application {
  public:
   SnowGlobeApp(const std::string& name, glm::ivec2 window_size, int grid_n, int flakes)

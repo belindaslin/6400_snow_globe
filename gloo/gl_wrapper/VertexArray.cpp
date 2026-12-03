@@ -146,7 +146,8 @@ void VertexArray::Render(size_t start_index, size_t num_indices) const {
     GL_CHECK(glPolygonMode(GL_FRONT_AND_BACK, GL_FILL));
   }
 
-  GLint draw_mode = draw_mode_ == DrawMode::Triangles ? GL_TRIANGLES : GL_LINES;
+  GLint draw_mode = draw_mode_ == DrawMode::Triangles ? GL_TRIANGLES
+                  : draw_mode_ == DrawMode::Lines   ? GL_LINES : GL_POINTS;
 
   if (idx_buf_ != nullptr) {
     GL_CHECK(glDrawElements(

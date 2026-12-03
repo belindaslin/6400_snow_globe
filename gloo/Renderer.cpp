@@ -47,6 +47,7 @@ void Renderer::SetRenderingOptions() const {
   // Enable blending for multi-pass forward rendering.
   GL_CHECK(glEnable(GL_BLEND));
   GL_CHECK(glBlendFunc(GL_ONE, GL_ONE));
+  GL_CHECK(glEnable(GL_PROGRAM_POINT_SIZE));
 }
 
 void Renderer::Render(const Scene& scene) const {
@@ -65,6 +66,8 @@ void Renderer::RenderShadow(const RenderingInfo& rendering_info,
   BindGuard shader_bg(shadow_shader_.get());
   shadow_shader_->SetLightMatrix(world_to_light);
   for (const auto& pr : rendering_info) {
+    auto shading = pr.first->GetNodePtr()->GetComponentPtr<ShadingComponent>();
+    if (shading != nullptr && shading->GetShaderPtr()->IsTransparent()) continue;
     shadow_shader_->SetTargetNode(*pr.first->GetNodePtr(), pr.second);
     pr.first->Render();
   }
@@ -134,6 +137,7 @@ void Renderer::RenderScene(const Scene& scene) const {
         continue;
       }
       ShaderProgram* shader = shading_ptr->GetShaderPtr();
+      if (shader->IsTransparent()) continue;
 
       BindGuard shader_bg(shader);
 
@@ -173,6 +177,7 @@ void Renderer::RenderScene(const Scene& scene) const {
         continue;
       }
       ShaderProgram* shader = shading_ptr->GetShaderPtr();
+      if (shader->IsTransparent()) continue;
 
       BindGuard shader_bg(shader);
 
@@ -189,6 +194,18 @@ void Renderer::RenderScene(const Scene& scene) const {
 
       robj_ptr->Render();
     }
+  }
+
+  // Transparent pass (snow, then glass): once, in scene order, over the lit scene.
+  GL_CHECK(glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA));
+  for (const auto& pr : rendering_info) {
+    auto shading_ptr = pr.first->GetNodePtr()->GetComponentPtr<ShadingComponent>();
+    if (shading_ptr == nullptr || !shading_ptr->GetShaderPtr()->IsTransparent()) continue;
+    ShaderProgram* shader = shading_ptr->GetShaderPtr();
+    BindGuard shader_bg(shader);
+    shader->SetTargetNode(*pr.first->GetNodePtr(), pr.second);
+    shader->SetCamera(*camera);
+    pr.first->Render();
   }
 
   // Re-enable writing to depth buffer.

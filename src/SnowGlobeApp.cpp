@@ -11,21 +11,11 @@
 #include "gloo/lights/AmbientLight.hpp"
 #include "gloo/lights/DirectionalLight.hpp"
 #include "gloo/shaders/PhongShader.hpp"
+#include "render/GlobeShader.hpp"
 #include "render/mesh.h"
 #include "world.h"
 
 namespace GLOO {
-namespace {
-std::shared_ptr<VertexObject> ToVertexObject(const std::vector<Vertex>& verts) {
-  auto pos = make_unique<PositionArray>(), nrm = make_unique<NormalArray>();
-  for (auto& v : verts) { pos->push_back(v.p); nrm->push_back(v.n); }
-  auto vo = std::make_shared<VertexObject>();
-  vo->UpdatePositions(std::move(pos));
-  vo->UpdateNormals(std::move(nrm));
-  return vo;
-}
-}  // namespace
-
 void SnowGlobeApp::SetupScene() {
   SceneNode& root = scene_->GetRootNode();
 
@@ -83,5 +73,11 @@ void SnowGlobeApp::SetupScene() {
           {0.12f, 0.38f, 0.2f});
     }
   }
+
+  // Glass goes last: the renderer draws transparent nodes in scene order.
+  auto glass = make_unique<SceneNode>();
+  glass->CreateComponent<ShadingComponent>(std::make_shared<GlobeShader>("glass"));
+  glass->CreateComponent<RenderingComponent>(ToVertexObject(geom::sphere(1.f, 48, 96)));
+  root.AddChild(std::move(glass));
 }
 }  // namespace GLOO

@@ -2,6 +2,7 @@
 #include <glm/glm.hpp>
 #include <cmath>
 #include <vector>
+#include "gloo/VertexObject.hpp"
 
 struct Vertex { glm::vec3 p, n; };
 
@@ -64,3 +65,13 @@ inline std::vector<Vertex> cone(float r, float h, int seg) {
     return o;
 }
 }  // namespace geom
+
+// Non-indexed triangle list -> gloo vertex object (positions + normals).
+inline std::shared_ptr<GLOO::VertexObject> ToVertexObject(const std::vector<Vertex>& verts) {
+    auto pos = std::make_unique<GLOO::PositionArray>(), nrm = std::make_unique<GLOO::NormalArray>();
+    for (auto& v : verts) { pos->push_back(v.p); nrm->push_back(v.n); }
+    auto vo = std::make_shared<GLOO::VertexObject>();
+    vo->UpdatePositions(std::move(pos));
+    vo->UpdateNormals(std::move(nrm));
+    return vo;
+}

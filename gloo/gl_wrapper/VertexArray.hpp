@@ -8,7 +8,7 @@
 #include "VertexBuffer.hpp"
 
 namespace GLOO {
-enum class DrawMode { Triangles, Lines };
+enum class DrawMode { Triangles, Lines, Points };
 
 enum class PolygonMode { Wireframe, Fill };
 
