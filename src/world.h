@@ -14,44 +14,65 @@ constexpr float kGroundTop = kGroundY + 0.012f;   // top face of the snowy groun
 inline glm::vec3 toWorld(const glm::vec3& f) { return (f - 0.5f) / kFluidR; }
 inline glm::vec3 toFluid(const glm::vec3& w) { return w * kFluidR + 0.5f; }
 
-struct House { float x, z, w, d, h, roofH; glm::vec3 wall, roof; };
-inline const std::vector<House>& houses() {
-    static const std::vector<House> hs = {
-        { 0.00f,  0.05f, 0.34f, 0.28f, 0.22f, 0.16f, {0.85f, 0.75f, 0.60f}, {0.65f, 0.20f, 0.15f}},
-        {-0.42f, -0.12f, 0.24f, 0.22f, 0.17f, 0.13f, {0.75f, 0.80f, 0.85f}, {0.30f, 0.30f, 0.55f}},
-        { 0.40f, -0.20f, 0.22f, 0.24f, 0.18f, 0.12f, {0.90f, 0.70f, 0.55f}, {0.45f, 0.25f, 0.15f}},
-        { 0.15f,  0.42f, 0.20f, 0.20f, 0.15f, 0.11f, {0.80f, 0.85f, 0.70f}, {0.55f, 0.20f, 0.20f}},
+// Log cabins built from Kenney Holiday Kit modules: one module = one unit cell, walls 1 tall,
+// gable roof ridge along local z. A cabin is `cells` modules deep, rotated by rotY (degrees)
+// about its center, scaled by kCabinScale. The door faces local +z.
+constexpr float kCabinScale = 0.22f;
+struct Cabin { float x, z, rotY; int cells; };
+inline const std::vector<Cabin>& cabins() {
+    static const std::vector<Cabin> cs = {
+        { 0.00f,  0.00f,   0.f, 2},
+        {-0.48f, -0.12f,  25.f, 1},
+        { 0.48f, -0.20f, -20.f, 1},
     };
-    return hs;
+    return cs;
 }
+// (x, z) in a cabin's local module units, relative to its center.
+inline glm::vec2 cabinLocal(const Cabin& c, float x, float z) {
+    float a = glm::radians(c.rotY), dx = (x - c.x) / kCabinScale, dz = (z - c.z) / kCabinScale;
+    return {dx * std::cos(a) - dz * std::sin(a), dx * std::sin(a) + dz * std::cos(a)};
+}
+// Top of the gable roof (cabin-roof-point on the walls) in module units: eaves 0.12 above the
+// walls at |x| = 0.74, ridge 1.44 above; it overhangs the gable ends by 0.2.
+inline float roofTop(float lx) { return 2.44f - 1.78f * std::abs(lx); }
+
+// Pine trees (Kenney "tree"): roughly a cone of radius 0.59 from y = 0.4 up to its tip at 1.92.
+struct Tree { float x, z, s, rotY; };
+constexpr float kTreeScale = 0.21f;
+inline const std::vector<Tree>& trees() {
+    static const std::vector<Tree> ts = {
+        {-0.25f, 0.35f, 1.0f, 0.f}, {-0.58f, 0.22f, 0.8f, 40.f}, {0.60f, 0.18f, 0.9f, 75.f},
+        {-0.15f, -0.50f, 1.1f, 20.f}, {0.30f, -0.52f, 0.8f, 60.f}, {-0.52f, -0.45f, 0.7f, 10.f},
+    };
+    return ts;
+}
+
 // True where the fluid cannot go besides the glass: the base below the ground
-// plane and the houses (walls plus the lower part of the roof). Fluid coordinates.
+// plane and the cabins (walls and the gable under the roof). Fluid coordinates.
 inline bool isObstacle(float fx, float fy, float fz) {
     glm::vec3 w = toWorld({fx, fy, fz});
     if (w.y < kGroundY) return true;
-    for (auto& h : houses())
-        if (std::abs(w.x - h.x) < h.w * 0.5f && std::abs(w.z - h.z) < h.d * 0.5f && w.y < kGroundY + h.h + 0.4f * h.roofH)
+    for (auto& c : cabins()) {
+        glm::vec2 l = cabinLocal(c, w.x, w.z);
+        if (std::abs(l.x) < 0.5f && std::abs(l.y) < 0.5f * c.cells && w.y < kGroundY + kCabinScale * roofTop(l.x))
             return true;
+    }
     return false;
 }
 
-// Height where a settled flake sits at (x, z): on a pyramid roof (square, 1.25x the walls,
-// apex roofH above the wall top) or on the ground disk, just above the visible surface.
+// Height where a settled flake sits at (x, z): on a cabin roof, on a tree, or on the ground
+// disk, just above the visible surface.
 inline float restHeight(float x, float z) {
     float y = kGroundTop;
-    for (auto& h : houses()) {
-        float u = std::abs(x - h.x) / (0.625f * h.w), v = std::abs(z - h.z) / (0.625f * h.d);
-        if (u < 1.f && v < 1.f) y = std::max(y, kGroundY + h.h + h.roofH * (1.f - std::max(u, v)));
+    for (auto& c : cabins()) {
+        glm::vec2 l = cabinLocal(c, x, z);
+        if (std::abs(l.x) < 0.74f && std::abs(l.y) < 0.5f * c.cells + 0.2f)
+            y = std::max(y, kGroundY + kCabinScale * roofTop(l.x));
+    }
+    for (auto& t : trees()) {
+        float d = std::hypot(x - t.x, z - t.z) / (kTreeScale * t.s);
+        if (d < 0.59f) y = std::max(y, kGroundY + kTreeScale * t.s * (1.92f - 2.58f * d));
     }
     return y + 0.004f;
-}
-
-struct Tree { float x, z, s; };
-inline const std::vector<Tree>& trees() {
-    static const std::vector<Tree> ts = {
-        {-0.25f, 0.35f, 1.0f}, {-0.55f, 0.20f, 0.8f}, {0.58f, 0.18f, 0.9f},
-        {-0.15f, -0.50f, 1.1f}, {0.30f, -0.50f, 0.8f}, {-0.50f, -0.42f, 0.7f},
-    };
-    return ts;
 }
 }  // namespace world

@@ -10,16 +10,11 @@ Snow::Snow(int n, unsigned seed, bool suspended) : pos(n), phase(n), rest(n, 1),
     std::uniform_real_distribution<float> U(0.f, 1.f);
     for (int i = 0; i < n; ++i) {
         phase[i] = {U(rng) * 6.28f, U(rng) * 6.28f};
-        // Start settled on the ground, outside the house footprints.
-        for (;;) {
-            float r = world::kGroundRadius * 0.97f * std::sqrt(U(rng)), a = U(rng) * 6.2832f;
-            vec3 w{r * std::cos(a), 0.f, r * std::sin(a)};
-            w.y = world::restHeight(w.x, w.z);
-            bool inside = false;
-            for (auto& h : world::houses())
-                if (std::fabs(w.x - h.x) < h.w * 0.5f && std::fabs(w.z - h.z) < h.d * 0.5f) inside = true;
-            if (!inside) { pos[i] = world::toFluid(w); break; }
-        }
+        // Start settled on the ground and roofs.
+        float r = world::kGroundRadius * 0.97f * std::sqrt(U(rng)), a = U(rng) * 6.2832f;
+        vec3 w{r * std::cos(a), 0.f, r * std::sin(a)};
+        w.y = world::restHeight(w.x, w.z);
+        pos[i] = world::toFluid(w);
     }
     if (suspended) scatter();
 }

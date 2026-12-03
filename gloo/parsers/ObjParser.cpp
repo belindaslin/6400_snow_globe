@@ -3,6 +3,7 @@
 #include <iostream>
 #include <fstream>
 #include <sstream>
+#include <unordered_map>
 
 #include "gloo/utils.hpp"
 
@@ -23,6 +24,11 @@ ObjParser::ParsedData ObjParser::Parse(const std::string& file_path,
   MaterialDict material_dict;
 
   MeshGroup current_group;
+  // Raw OBJ attributes; faces may index them separately (v/vt/vn), so each distinct
+  // triple becomes one output vertex.
+  std::vector<glm::vec3> raw_pos, raw_nrm;
+  std::vector<glm::vec2> raw_uv;
+  std::unordered_map<std::string, unsigned int> vertex_ids;
   std::string line;
   while (std::getline(fs, line)) {
     std::stringstream ss(line);
@@ -33,35 +39,38 @@ ObjParser::ParsedData ObjParser::Parse(const std::string& file_path,
     } else if (command == "v") {
       glm::vec3 p;
       ss >> p.x >> p.y >> p.z;
-      if (data.positions == nullptr)
-        data.positions = make_unique<PositionArray>();
-      data.positions->emplace_back(std::move(p));
+      raw_pos.push_back(p);
     } else if (command == "vn") {
       glm::vec3 n;
       ss >> n.x >> n.y >> n.z;
-      if (data.normals == nullptr)
-        data.normals = make_unique<NormalArray>();
-      data.normals->emplace_back(std::move(n));
+      raw_nrm.push_back(n);
     } else if (command == "vt") {
       glm::vec2 uv;
       ss >> uv.s >> uv.t;
-      if (data.tex_coords == nullptr)
-        data.tex_coords = make_unique<TexCoordArray>();
-      data.tex_coords->emplace_back(std::move(uv));
+      raw_uv.push_back(uv);
     } else if (command == "f") {
       if (data.indices == nullptr)
         data.indices = make_unique<IndexArray>();
       for (int t = 0; t < 3; t++) {
         std::string str;
         ss >> str;
-        unsigned int idx;
-        if (str.find('/') == std::string::npos) {
-          idx = std::stoul(str);
-        } else {
-          idx = std::stoul(Split(str, '/')[0]);
+        auto found = vertex_ids.find(str);
+        if (found == vertex_ids.end()) {
+          // "v", "v/vt", "v//vn" or "v/vt/vn"; OBJ indices start at 1.
+          size_t s1 = str.find('/'), s2 = s1 == std::string::npos ? s1 : str.find('/', s1 + 1);
+          if (data.positions == nullptr) data.positions = make_unique<PositionArray>();
+          data.positions->push_back(raw_pos.at(std::stoul(str.substr(0, s1)) - 1));
+          if (s1 != std::string::npos && s1 + 1 != s2) {
+            if (data.tex_coords == nullptr) data.tex_coords = make_unique<TexCoordArray>();
+            data.tex_coords->push_back(raw_uv.at(std::stoul(str.substr(s1 + 1, s2 - s1 - 1)) - 1));
+          }
+          if (s2 != std::string::npos) {
+            if (data.normals == nullptr) data.normals = make_unique<NormalArray>();
+            data.normals->push_back(raw_nrm.at(std::stoul(str.substr(s2 + 1)) - 1));
+          }
+          found = vertex_ids.emplace(str, unsigned(data.positions->size() - 1)).first;
         }
-        // Minus 1 because OBJ indices start with 1.
-        data.indices->push_back(idx - 1);
+        data.indices->push_back(found->second);
       }
     } else if (command == "g") {
       if (current_group.name != "") {

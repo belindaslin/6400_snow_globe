@@ -2,6 +2,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
+#include <map>
 
 #include "GlobeNode.hpp"
 
@@ -13,6 +14,7 @@
 #include "gloo/components/ShadingComponent.hpp"
 #include "gloo/lights/AmbientLight.hpp"
 #include "gloo/lights/DirectionalLight.hpp"
+#include "gloo/MeshLoader.hpp"
 #include "gloo/shaders/PhongShader.hpp"
 #include "render/GlobeShader.hpp"
 #include "render/mesh.h"
@@ -57,26 +59,59 @@ void SnowGlobeApp::SetupScene() {
     root.AddChild(std::move(node));
   };
 
-  // Wooden base, snowy ground disk, houses with pyramid roofs, two-tier trees.
+  // Kenney Holiday Kit models (assets/holiday, CC0): each OBJ group becomes a node sharing the
+  // model's vertex object. Its MTL has no ambient color, so ambient reuses the diffuse texture.
+  std::map<std::string, std::pair<std::shared_ptr<VertexObject>, std::vector<MeshGroup>>> models;
+  auto place = [&](const std::string& name, const glm::mat4& M) {
+    auto it = models.find(name);
+    if (it == models.end()) {
+      MeshData md = MeshLoader::Import("holiday/" + name + ".obj");
+      for (auto& g : md.groups) {
+        g.material->SetAmbientColor(g.material->GetDiffuseColor());
+        g.material->SetAmbientTexture(g.material->GetDiffuseTexture());
+      }
+      it = models.emplace(name, std::make_pair(std::move(md.vertex_obj), std::move(md.groups))).first;
+    }
+    for (auto& g : it->second.second) {
+      auto node = make_unique<SceneNode>();
+      node->GetTransform().SetMatrix4x4(M);
+      node->CreateComponent<ShadingComponent>(phong);
+      node->CreateComponent<RenderingComponent>(it->second.first).SetDrawRange(g.start_face_index, g.num_indices);
+      node->CreateComponent<MaterialComponent>(g.material);
+      root.AddChild(std::move(node));
+    }
+  };
+
+  // Wooden base and snowy ground disk.
   const float y0 = world::kGroundY;
   const glm::mat4 I(1.f);
   add(ToVertexObject(geom::cylinder(0.95f, -1.25f, y0, 64)), I, {0.35f, 0.22f, 0.12f});
   add(ToVertexObject(geom::cylinder(world::kGroundRadius, y0, world::kGroundTop, 64)), I, {0.92f, 0.94f, 0.98f});
-  auto box = ToVertexObject(geom::box(0.5f, 0.5f, 0.5f)), roof = ToVertexObject(geom::cone(0.7071f, 1.f, 4));
-  for (auto& h : world::houses()) {
-    add(box, glm::scale(glm::translate(I, {h.x, y0 + h.h * 0.5f, h.z}), {h.w, h.h, h.d}), h.wall);
-    glm::mat4 R = glm::rotate(glm::translate(I, {h.x, y0 + h.h, h.z}), glm::radians(45.f), {0, 1, 0});
-    add(roof, glm::scale(R, {h.w * 1.25f, h.roofH, h.d * 1.25f}), h.roof);
-  }
-  auto trunk = ToVertexObject(geom::cylinder(0.5f, 0.f, 1.f, 10)), cone = ToVertexObject(geom::cone(0.5f, 1.f, 16));
-  for (auto& t : world::trees()) {
-    add(trunk, glm::scale(glm::translate(I, {t.x, y0, t.z}), glm::vec3(0.03f, 0.08f, 0.03f) * t.s), {0.35f, 0.2f, 0.1f});
-    for (int k = 0; k < 2; ++k) {
-      float r = 0.16f * t.s * (1 - 0.3f * k);
-      add(cone, glm::scale(glm::translate(I, {t.x, y0 + (0.06f + 0.09f * k) * t.s, t.z}), {r, 0.17f * t.s, r}),
-          {0.12f, 0.38f, 0.2f});
+
+  // Cabins: a doorway in front, window walls on the sides, a plain back wall, corner posts, and a
+  // bare gable roof per module (so settling snow shows) (each further module's roof slightly higher so overlaps don't z-fight).
+  for (auto& c : world::cabins()) {
+    glm::mat4 T = glm::scale(glm::rotate(glm::translate(I, {c.x, y0, c.z}), glm::radians(c.rotY), {0, 1, 0}),
+                             glm::vec3(world::kCabinScale));
+    for (int k = 0; k < c.cells; ++k) {
+      glm::mat4 C = glm::translate(T, {0.f, 0.f, 0.5f * (c.cells - 1) - k});
+      auto piece = [&](const char* name, float y, float deg) {
+        place(name, glm::rotate(glm::translate(C, {0.f, y, 0.f}), glm::radians(deg), {0, 1, 0}));
+      };
+      piece(k % 2 ? "cabin-window-b" : "cabin-window-a", 0.f, 90.f);
+      piece(k % 2 ? "cabin-window-a" : "cabin-wall", 0.f, -90.f);
+      piece("cabin-roof-point", 1.f + 0.01f * k, 0.f);
+      if (k == 0) { piece("cabin-doorway", 0.f, 0.f); piece("cabin-wall-roof-center", 1.f, 0.f); }
+      if (k == 0) { piece("cabin-corner", 0.f, 0.f); piece("cabin-corner", 0.f, 90.f); }
+      if (k == c.cells - 1) { piece("cabin-wall", 0.f, 180.f); piece("cabin-wall-roof-center", 1.f, 180.f); }
+      if (k == c.cells - 1) { piece("cabin-corner", 0.f, 180.f); piece("cabin-corner", 0.f, 270.f); }
     }
   }
+  for (auto& t : world::trees())
+    place("tree", glm::scale(glm::rotate(glm::translate(I, {t.x, y0, t.z}), glm::radians(t.rotY), {0, 1, 0}),
+                             glm::vec3(world::kTreeScale * t.s)));
+  place("snowman", glm::scale(glm::rotate(glm::translate(I, {0.2f, y0, 0.45f}), 0.4f, {0, 1, 0}), glm::vec3(0.15f)));
+  place("lantern", glm::scale(glm::translate(I, {-0.24f, y0, 0.3f}), glm::vec3(0.16f)));
 
   // Snow and glass go last: the renderer draws transparent nodes in scene order.
   auto globe = make_unique<GlobeNode>(grid_n_, flakes_);
