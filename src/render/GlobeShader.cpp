@@ -36,10 +36,12 @@ void GlobeShader::SetCamera(const CameraComponent& camera) const {
   }
 }
 
+// Units 4-5: the Phong shader's samplers use 0-3, and must never see the offscreen target's own
+// textures while rendering into it (the driver flags that as a feedback loop).
 void GlobeShader::SetSceneTextures(const Texture& color, const Texture& depth) const {
-  color.BindToUnit(0);
-  SetUniform("scene_color", 0);
-  depth.BindToUnit(1);
-  SetUniform("scene_depth", 1);
+  color.BindToUnit(4);
+  SetUniform("scene_color", 4);
+  depth.BindToUnit(5);
+  SetUniform("scene_depth", 5);
 }
 }  // namespace GLOO
