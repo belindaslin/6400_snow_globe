@@ -42,6 +42,12 @@ public:
     struct DivStats { float maxAbs; float meanAbs; };
     DivStats divergence() const;
 
+    // Pressure solver: MIC(0)-preconditioned conjugate gradient (Bridson, "Fluid Simulation for
+    // Computer Graphics", ch. 4), or plain Jacobi for comparison.
+    bool useCG = true;
+    int cgMaxIters = 200;
+    float cgTolerance = 1e-4f;   // stop when max|residual| <= tol * max|rhs|
+    int lastIters = 0;           // iterations used by the last pressure solve
     int jacobiIters = 40;
     float vorticityEps = 0.f;   // 0 = off
     float vorticityThreshold = 1.f;  // |omega| (1/s) below which confinement fades out, so residual swirl can die
@@ -58,6 +64,12 @@ private:
     std::vector<float> pTmp;
     std::vector<float> cvx, cvy, cvz, ox, oy, oz, om;   // cell velocity, vorticity, |vorticity|
     void computeVorticity();
+    // CG: per fluid cell, the -1 couplings to the +x/+y/+z neighbours and the MIC(0) preconditioner.
+    std::vector<float> Adiag, Ax, Ay, Az, precon, cgR, cgZ, cgS, cgQ;
+    void buildPreconditioner();
+    void applyPreconditioner(const std::vector<float>& r, std::vector<float>& z);
+    void applyA(const std::vector<float>& s, std::vector<float>& out) const;
+    void solvePressureCG();
 
     int cidx(int i, int j, int k) const { return (k * N + j) * N + i; }
     int uidx(int i, int j, int k) const { return (k * N + j) * (N + 1) + i; }

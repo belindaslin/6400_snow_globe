@@ -143,6 +143,9 @@ void SnowGlobeApp::DrawGUI() {
   ImGui::Begin("Snow Globe");
   ImGui::Text("%.0f fps | sim %.2f ms | N=%d", ImGui::GetIO().Framerate, globe_->sim_ms, grid_n_);
   ImGui::Text("resting flakes %d / %d", globe_->snow.restingCount(), globe_->snow.count());
+  ImGui::Checkbox("PCG pressure solve (else Jacobi)", &globe_->fluid.useCG);
+  ImGui::SameLine();
+  ImGui::Text("%d iters, mean|div| %.4f", globe_->fluid.lastIters, globe_->fluid.divergence().meanAbs);
   ImGui::TextDisabled("left-drag: shake   right-drag: orbit   scroll: zoom   space: kick");
   bool vort_on = globe_->fluid.vorticityEps > 0.f;
   if (ImGui::Checkbox("vorticity confinement", &vort_on)) globe_->fluid.vorticityEps = vort_on ? 4.f : 0.f;

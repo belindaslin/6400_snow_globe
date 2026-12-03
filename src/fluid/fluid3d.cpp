@@ -20,6 +20,112 @@ Fluid3D::Fluid3D(int n, float sphereRadius, std::function<bool(float, float, flo
                 if (!s && extraSolid) s = extraSolid(x + 0.5f, y + 0.5f, z + 0.5f);
                 solid[cidx(i, j, k)] = s;
             }
+    buildPreconditioner();
+}
+
+// Matrix of  sum_open_nb (p_c - p_nb) = -h^2 div : diagonal = #open faces, -1 per open face.
+void Fluid3D::buildPreconditioner() {
+    int n3 = N * N * N;
+    Adiag.assign(n3, 0.f); Ax.assign(n3, 0.f); Ay.assign(n3, 0.f); Az.assign(n3, 0.f);
+    precon.assign(n3, 0.f); cgR.assign(n3, 0.f); cgZ.assign(n3, 0.f); cgS.assign(n3, 0.f); cgQ.assign(n3, 0.f);
+    for (int k = 0; k < N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i) {
+        int c = cidx(i, j, k);
+        if (solid[c]) continue;
+        Adiag[c] = float(uOpen(i, j, k) + uOpen(i + 1, j, k) + vOpen(i, j, k) + vOpen(i, j + 1, k) + wOpen(i, j, k) + wOpen(i, j, k + 1));
+        Ax[c] = uOpen(i + 1, j, k) ? -1.f : 0.f;
+        Ay[c] = vOpen(i, j + 1, k) ? -1.f : 0.f;
+        Az[c] = wOpen(i, j, k + 1) ? -1.f : 0.f;
+    }
+    const float tau = 0.97f, sigma = 0.25f;   // modified-IC tuning and safety threshold
+    auto P = [&](int i, int j, int k) { return (i < 0 || j < 0 || k < 0) ? 0.f : precon[cidx(i, j, k)]; };
+    auto A = [&](const std::vector<float>& a, int i, int j, int k) { return (i < 0 || j < 0 || k < 0) ? 0.f : a[cidx(i, j, k)]; };
+    for (int k = 0; k < N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i) {
+        int c = cidx(i, j, k);
+        if (solid[c] || Adiag[c] == 0.f) continue;
+        float xi = A(Ax, i - 1, j, k) * P(i - 1, j, k), yj = A(Ay, i, j - 1, k) * P(i, j - 1, k), zk = A(Az, i, j, k - 1) * P(i, j, k - 1);
+        float e = Adiag[c] - xi * xi - yj * yj - zk * zk
+                  - tau * (A(Ax, i - 1, j, k) * (A(Ay, i - 1, j, k) + A(Az, i - 1, j, k)) * P(i - 1, j, k) * P(i - 1, j, k) +
+                           A(Ay, i, j - 1, k) * (A(Ax, i, j - 1, k) + A(Az, i, j - 1, k)) * P(i, j - 1, k) * P(i, j - 1, k) +
+                           A(Az, i, j, k - 1) * (A(Ax, i, j, k - 1) + A(Ay, i, j, k - 1)) * P(i, j, k - 1) * P(i, j, k - 1));
+        if (e < sigma * Adiag[c]) e = Adiag[c];
+        precon[c] = 1.f / std::sqrt(e);
+    }
+}
+
+// z = (L L^T)^-1 r with the incomplete-Cholesky factor: forward then backward substitution.
+// Index strides: +x = 1, +y = N, +z = N*N; couplings across the domain edge are 0.
+void Fluid3D::applyPreconditioner(const std::vector<float>& r, std::vector<float>& z) {
+    const int sy = N, sz = N * N;
+    std::vector<float>& q = cgQ;
+    for (int k = 0, c = 0; k < N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i, ++c) {
+        if (solid[c]) continue;
+        float t = r[c];
+        if (i > 0) t -= Ax[c - 1] * precon[c - 1] * q[c - 1];
+        if (j > 0) t -= Ay[c - sy] * precon[c - sy] * q[c - sy];
+        if (k > 0) t -= Az[c - sz] * precon[c - sz] * q[c - sz];
+        q[c] = t * precon[c];
+    }
+    for (int k = N - 1, c = N * N * N - 1; k >= 0; --k) for (int j = N - 1; j >= 0; --j) for (int i = N - 1; i >= 0; --i, --c) {
+        if (solid[c]) continue;
+        float t = q[c];
+        if (i + 1 < N) t -= Ax[c] * precon[c] * z[c + 1];
+        if (j + 1 < N) t -= Ay[c] * precon[c] * z[c + sy];
+        if (k + 1 < N) t -= Az[c] * precon[c] * z[c + sz];
+        z[c] = t * precon[c];
+    }
+}
+
+void Fluid3D::applyA(const std::vector<float>& s, std::vector<float>& out) const {
+    const int sy = N, sz = N * N;
+    for (int k = 0, c = 0; k < N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i, ++c) {
+        if (solid[c]) continue;
+        float v = Adiag[c] * s[c];
+        if (i + 1 < N) v += Ax[c] * s[c + 1];
+        if (j + 1 < N) v += Ay[c] * s[c + sy];
+        if (k + 1 < N) v += Az[c] * s[c + sz];
+        if (i > 0) v += Ax[c - 1] * s[c - 1];
+        if (j > 0) v += Ay[c - sy] * s[c - sy];
+        if (k > 0) v += Az[c - sz] * s[c - sz];
+        out[c] = v;
+    }
+}
+
+// Solve A p = -h^2 div by PCG, warm-started from last frame's pressure. The closed container
+// makes A singular (constant pressures are free), so the right-hand side's mean is removed.
+void Fluid3D::solvePressureCG() {
+    int n3 = N * N * N, fluidCells = 0;
+    double mean = 0;
+    for (int c = 0; c < n3; ++c) if (!solid[c]) { mean += -H * H * div[c]; ++fluidCells; }
+    mean /= std::max(fluidCells, 1);
+    std::vector<float>& r = cgR; std::vector<float>& z = cgZ; std::vector<float>& s = cgS;
+    applyA(p, z);
+    float bmax = 0.f, rmax = 0.f;
+    for (int c = 0; c < n3; ++c) {
+        float b = solid[c] ? 0.f : float(-H * H * div[c] - mean);
+        r[c] = solid[c] ? 0.f : b - z[c];
+        bmax = std::max(bmax, std::fabs(b)); rmax = std::max(rmax, std::fabs(r[c]));
+    }
+    lastIters = 0;
+    const float stop = std::max(cgTolerance * bmax, 1e-12f);   // the floor avoids 0/0 when the water is still
+    if (rmax <= stop) return;
+    applyPreconditioner(r, z);
+    s = z;
+    double rho = 0; for (int c = 0; c < n3; ++c) rho += double(z[c]) * r[c];
+    for (lastIters = 1; lastIters <= cgMaxIters; ++lastIters) {
+        applyA(s, z);
+        double sz = 0; for (int c = 0; c < n3; ++c) sz += double(s[c]) * z[c];
+        if (sz == 0) break;
+        float alpha = float(rho / sz);
+        rmax = 0.f;
+        for (int c = 0; c < n3; ++c) { p[c] += alpha * s[c]; r[c] -= alpha * z[c]; rmax = std::max(rmax, std::fabs(r[c])); }
+        if (rmax <= stop) break;
+        applyPreconditioner(r, z);
+        double rhoNew = 0; for (int c = 0; c < n3; ++c) rhoNew += double(z[c]) * r[c];
+        if (rho == 0) break;
+        float beta = float(rhoNew / rho);
+        rho = rhoNew;
+        for (int c = 0; c < n3; ++c) s[c] = z[c] + beta * s[c];
+    }
 }
 
 bool Fluid3D::cellSolid(int i, int j, int k) const {
@@ -116,7 +222,9 @@ void Fluid3D::project() {
     }
     // p carries over from the previous frame as a warm start.
     const float h2 = H * H;
-    for (int it = 0; it < jacobiIters; ++it) {
+    if (useCG) solvePressureCG();
+    else lastIters = jacobiIters;
+    for (int it = 0; it < (useCG ? 0 : jacobiIters); ++it) {
         for (int k = 0; k < N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i) {
             int c = cidx(i, j, k);
             if (solid[c]) { pTmp[c] = 0.f; continue; }

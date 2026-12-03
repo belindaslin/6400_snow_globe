@@ -11,6 +11,7 @@ int main() {
         std::printf("N=%d\n", n);
         for (int iters : {10, 40, 160, 640}) {
             Fluid3D f(n);
+            f.useCG = false;
             f.jacobiIters = iters;
             f.randomize(1, 1.0f);
             auto before = f.divergence();
@@ -20,6 +21,14 @@ int main() {
                         iters, before.meanAbs, after.meanAbs, before.maxAbs, after.maxAbs);
             if (iters == 640 && after.meanAbs > 0.02f * before.meanAbs) ++fails;
         }
+        Fluid3D f(n);   // MIC(0)-preconditioned CG: should be divergence-free to ~1e-5 relative
+        f.randomize(1, 1.0f);
+        auto before = f.divergence();
+        f.project();
+        auto after = f.divergence();
+        std::printf("  PCG %3d iters  mean|div| %.4f -> %.5f   max %.3f -> %.4f\n",
+                    f.lastIters, before.meanAbs, after.meanAbs, before.maxAbs, after.maxAbs);
+        if (after.meanAbs > 1e-4f * before.meanAbs || f.lastIters >= f.cgMaxIters) ++fails;
     }
     // Shake: constant acceleration should not leak through the sphere and stay finite.
     Fluid3D f(32);
