@@ -7,8 +7,9 @@
 // Fluid space: unit cube, sphere radius kFluidR centered at (.5,.5,.5).
 namespace world {
 constexpr float kFluidR = 0.48f;
-constexpr float kGroundY = -0.6f;     // top of the base / village platform (world)
-constexpr float kGroundRadius = 0.8f; // sqrt(1 - 0.6^2)
+constexpr float kBaseTop = -0.6f;     // top of the wooden base, where the glass meets it (world)
+constexpr float kGroundRadius = 0.8f; // sqrt(1 - 0.6^2): the glass's radius at the base top
+constexpr float kGroundY = -0.5f;     // the village platform: a snow layer raised above the base rim
 constexpr float kGroundTop = kGroundY + 0.012f;   // top face of the snowy ground disk
 
 inline glm::vec3 toWorld(const glm::vec3& f) { return (f - 0.5f) / kFluidR; }
@@ -17,13 +18,13 @@ inline glm::vec3 toFluid(const glm::vec3& w) { return w * kFluidR + 0.5f; }
 // Log cabins built from Kenney Holiday Kit modules: one module = one unit cell, walls 1 tall,
 // gable roof ridge along local z. A cabin is `cells` modules deep, rotated by rotY (degrees)
 // about its center, scaled by kCabinScale. The door faces local +z.
-constexpr float kCabinScale = 0.22f;
+constexpr float kCabinScale = 0.17f;
 struct Cabin { float x, z, rotY; int cells; };
 inline const std::vector<Cabin>& cabins() {
     static const std::vector<Cabin> cs = {
         { 0.00f,  0.00f,   0.f, 2},
-        {-0.48f, -0.12f,  25.f, 1},
-        { 0.48f, -0.20f, -20.f, 1},
+        {-0.36f, -0.08f,  25.f, 1},
+        { 0.36f, -0.14f, -20.f, 1},
     };
     return cs;
 }
@@ -38,11 +39,11 @@ inline float roofTop(float lx) { return 2.44f - 1.78f * std::abs(lx); }
 
 // Pine trees (Kenney "tree"): roughly a cone of radius 0.59 from y = 0.4 up to its tip at 1.92.
 struct Tree { float x, z, s, rotY; };
-constexpr float kTreeScale = 0.21f;
+constexpr float kTreeScale = 0.17f;
 inline const std::vector<Tree>& trees() {
     static const std::vector<Tree> ts = {
-        {-0.25f, 0.35f, 1.0f, 0.f}, {-0.58f, 0.22f, 0.8f, 40.f}, {0.60f, 0.18f, 0.9f, 75.f},
-        {-0.15f, -0.50f, 1.1f, 20.f}, {0.30f, -0.52f, 0.8f, 60.f}, {-0.52f, -0.45f, 0.7f, 10.f},
+        {-0.20f, 0.30f, 1.0f, 0.f}, {-0.42f, 0.18f, 0.8f, 40.f}, {0.42f, 0.15f, 0.9f, 75.f},
+        {-0.10f, -0.38f, 1.1f, 20.f}, {0.22f, -0.38f, 0.8f, 60.f}, {-0.42f, -0.36f, 0.7f, 10.f},
     };
     return ts;
 }

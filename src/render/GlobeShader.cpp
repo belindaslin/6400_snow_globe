@@ -5,9 +5,10 @@
 #include "gloo/components/RenderingComponent.hpp"
 
 namespace GLOO {
-GlobeShader::GlobeShader(const std::string& name)
+GlobeShader::GlobeShader(const std::string& name, bool post_process)
     : ShaderProgram({{GL_VERTEX_SHADER, "../../../src/render/glsl/" + name + ".vert"},
-                     {GL_FRAGMENT_SHADER, "../../../src/render/glsl/" + name + ".frag"}}) {}
+                     {GL_FRAGMENT_SHADER, "../../../src/render/glsl/" + name + ".frag"}}),
+      post_process_(post_process) {}
 
 void GlobeShader::SetTargetNode(const SceneNode& node, const glm::mat4& model) const {
   auto& va = node.GetComponentPtr<RenderingComponent>()->GetVertexObjectPtr()->GetVertexArray();
@@ -23,8 +24,22 @@ void GlobeShader::SetCamera(const CameraComponent& camera) const {
   glGetIntegerv(GL_VIEWPORT, vp);
   SetUniform("view_matrix", camera.GetViewMatrix());
   SetUniform("projection_matrix", camera.GetProjectionMatrix());
-  SetUniform("camera_position", camera.GetNodePtr()->GetTransform().GetWorldPosition());
+  // The eye is the view matrix's origin (the arcball node's own position is only its pan).
+  SetUniform("camera_position", glm::vec3(glm::inverse(camera.GetViewMatrix())[3]));
   SetUniform("point_scale", 0.011f * vp[3]);   // 0.022-unit flakes
   SetUniform("show_vorticity", show_vorticity);
+  SetUniform("glass_mode", glass_mode);
+  SetUniform("env_turn", env_turn);
+  if (env_map != nullptr) {
+    env_map->BindToUnit(2);
+    SetUniform("env_map", 2);
+  }
+}
+
+void GlobeShader::SetSceneTextures(const Texture& color, const Texture& depth) const {
+  color.BindToUnit(0);
+  SetUniform("scene_color", 0);
+  depth.BindToUnit(1);
+  SetUniform("scene_depth", 1);
 }
 }  // namespace GLOO

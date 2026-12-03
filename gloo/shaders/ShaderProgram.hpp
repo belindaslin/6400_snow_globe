@@ -30,6 +30,13 @@ class ShaderProgram : public IBindable {
   virtual bool IsTransparent() const {
     return false;
   }
+  // Post-process shaders (e.g. refractive glass) are drawn after the scene has been rendered
+  // offscreen, and read that scene's color and depth as textures.
+  virtual bool IsPostProcess() const {
+    return false;
+  }
+  virtual void SetSceneTextures(const Texture& color, const Texture& depth) const {
+  }
 
   // The following Set* methods are called by the renderer, thus const.
   virtual void SetTargetNode(const SceneNode& node,

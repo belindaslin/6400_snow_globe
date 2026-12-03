@@ -39,6 +39,11 @@ class Renderer {
   std::unique_ptr<PlainTextureShader> plain_texture_shader_;
   std::unique_ptr<Framebuffer> shadow_fb_;
   std::unique_ptr<ShadowShader> shadow_shader_;
+  // Offscreen scene (color + depth), resized with the window; post-process shaders sample it.
+  void ResizeSceneTarget(glm::ivec2 size) const;
+  mutable glm::ivec2 scene_size_{0};
+  mutable std::unique_ptr<Texture> scene_color_, scene_depth_;
+  mutable std::unique_ptr<Framebuffer> scene_fb_;
   Application& application_;
 };
 }  // namespace GLOO

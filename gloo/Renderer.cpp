@@ -50,8 +50,23 @@ void Renderer::SetRenderingOptions() const {
   GL_CHECK(glEnable(GL_PROGRAM_POINT_SIZE));
 }
 
+void Renderer::ResizeSceneTarget(glm::ivec2 size) const {
+  if (size == scene_size_) return;
+  scene_size_ = size;
+  TextureConfig clamp{{GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE}, {GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE}};
+  scene_color_ = make_unique<Texture>(clamp);
+  scene_color_->Reserve(GL_RGB8, size.x, size.y, GL_RGB, GL_UNSIGNED_BYTE);
+  scene_depth_ = make_unique<Texture>(clamp);
+  scene_depth_->Reserve(GL_DEPTH_COMPONENT24, size.x, size.y, GL_DEPTH_COMPONENT, GL_FLOAT);
+  scene_fb_ = make_unique<Framebuffer>();
+  scene_fb_->AssociateTexture(*scene_color_, GL_COLOR_ATTACHMENT0);
+  scene_fb_->AssociateTexture(*scene_depth_, GL_DEPTH_ATTACHMENT);
+}
+
 void Renderer::Render(const Scene& scene) const {
   SetRenderingOptions();
+  ResizeSceneTarget(application_.GetWindowSize());
+  scene_fb_->Bind();   // RenderScene draws offscreen, then resolves to the window
   RenderScene(scene);
 }
 
@@ -161,6 +176,7 @@ void Renderer::RenderScene(const Scene& scene) const {
         glm::inverse(light.GetNodePtr()->GetTransform().GetLocalToWorldMatrix());
     if (light.CanCastShadow()) {
       RenderShadow(rendering_info, world_to_light);
+      scene_fb_->Bind();   // the shadow pass unbound our offscreen target
     }
 
     GL_CHECK(glDepthMask(GL_FALSE));
@@ -202,11 +218,32 @@ void Renderer::RenderScene(const Scene& scene) const {
     auto shading_ptr = pr.first->GetNodePtr()->GetComponentPtr<ShadingComponent>();
     if (shading_ptr == nullptr || !shading_ptr->GetShaderPtr()->IsTransparent()) continue;
     ShaderProgram* shader = shading_ptr->GetShaderPtr();
+    if (shader->IsPostProcess()) continue;
     BindGuard shader_bg(shader);
     shader->SetTargetNode(*pr.first->GetNodePtr(), pr.second);
     shader->SetCamera(*camera);
     pr.first->Render();
   }
+
+  // Resolve the offscreen scene to the window, then draw post-process nodes (the glass) on top;
+  // they sample the scene textures and do their own depth test against the scene depth.
+  GL_CHECK(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0));
+  GL_CHECK(glBlitFramebuffer(0, 0, scene_size_.x, scene_size_.y, 0, 0, scene_size_.x, scene_size_.y,
+                             GL_COLOR_BUFFER_BIT, GL_NEAREST));
+  GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, 0));
+  GL_CHECK(glDisable(GL_DEPTH_TEST));
+  GL_CHECK(glDisable(GL_BLEND));
+  for (const auto& pr : rendering_info) {
+    auto shading_ptr = pr.first->GetNodePtr()->GetComponentPtr<ShadingComponent>();
+    if (shading_ptr == nullptr || !shading_ptr->GetShaderPtr()->IsPostProcess()) continue;
+    ShaderProgram* shader = shading_ptr->GetShaderPtr();
+    BindGuard shader_bg(shader);
+    shader->SetTargetNode(*pr.first->GetNodePtr(), pr.second);
+    shader->SetCamera(*camera);
+    shader->SetSceneTextures(*scene_color_, *scene_depth_);
+    pr.first->Render();
+  }
+  GL_CHECK(glEnable(GL_DEPTH_TEST));
 
   // Re-enable writing to depth buffer.
   GL_CHECK(glDepthMask(GL_TRUE));

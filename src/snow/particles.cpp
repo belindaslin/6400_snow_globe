@@ -50,6 +50,9 @@ void Snow::collide(vec3& x, bool& rest) const {
     if (w.y <= y) { w.y = y; rest = true; }
     float len = glm::length(w);
     if (len > 0.97f) w *= 0.97f / len;
+    // The raised snow disk is narrower than the glass at its height: keep low flakes over it.
+    float r = std::hypot(w.x, w.z), rmax = 0.97f * world::kGroundRadius;
+    if (w.y < world::kGroundTop + 0.05f && r > rmax) { w.x *= rmax / r; w.z *= rmax / r; }
     x = world::toFluid(w);
 }
 

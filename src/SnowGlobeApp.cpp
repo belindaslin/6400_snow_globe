@@ -15,6 +15,7 @@
 #include "gloo/lights/AmbientLight.hpp"
 #include "gloo/lights/DirectionalLight.hpp"
 #include "gloo/MeshLoader.hpp"
+#include "gloo/debug/PrimitiveFactory.hpp"
 #include "gloo/shaders/PhongShader.hpp"
 #include "render/GlobeShader.hpp"
 #include "render/mesh.h"
@@ -27,7 +28,7 @@ void SnowGlobeApp::SetupScene() {
   // Camera: right-drag orbits, scroll zooms (left-drag is reserved for shaking).
   auto camera = make_unique<ArcBallCameraNode>(40.f, 4.f / 3.f, 4.2f);
   camera->GetTransform().SetPosition({0.f, 0.1f, 0.f});   // look at y = -0.1
-  camera->GetTransform().SetRotation(glm::angleAxis(0.25f, glm::vec3(1, 0, 0)) *
+  camera->GetTransform().SetRotation(glm::angleAxis(0.08f, glm::vec3(1, 0, 0)) *
                                      glm::angleAxis(-0.6f, glm::vec3(0, 1, 0)));
   camera->Calibrate();
   for (size_t i = 0; i < camera->GetChildrenCount(); ++i) camera->GetChild(i).SetActive(false);  // hide axes
@@ -85,8 +86,8 @@ void SnowGlobeApp::SetupScene() {
   // Wooden base and snowy ground disk.
   const float y0 = world::kGroundY;
   const glm::mat4 I(1.f);
-  add(ToVertexObject(geom::cylinder(0.95f, -1.25f, y0, 64)), I, {0.35f, 0.22f, 0.12f});
-  add(ToVertexObject(geom::cylinder(world::kGroundRadius, y0, world::kGroundTop, 64)), I, {0.92f, 0.94f, 0.98f});
+  add(ToVertexObject(geom::cylinder(0.95f, -1.25f, world::kBaseTop, 64)), I, {0.35f, 0.22f, 0.12f});
+  add(ToVertexObject(geom::cylinder(world::kGroundRadius, world::kBaseTop, world::kGroundTop, 64)), I, {0.92f, 0.94f, 0.98f});
 
   // Cabins: a doorway in front, window walls on the sides, a plain back wall, corner posts, and a
   // bare gable roof per module (so settling snow shows) (each further module's roof slightly higher so overlaps don't z-fight).
@@ -110,16 +111,29 @@ void SnowGlobeApp::SetupScene() {
   for (auto& t : world::trees())
     place("tree", glm::scale(glm::rotate(glm::translate(I, {t.x, y0, t.z}), glm::radians(t.rotY), {0, 1, 0}),
                              glm::vec3(world::kTreeScale * t.s)));
-  place("snowman", glm::scale(glm::rotate(glm::translate(I, {0.2f, y0, 0.45f}), 0.4f, {0, 1, 0}), glm::vec3(0.15f)));
-  place("lantern", glm::scale(glm::translate(I, {-0.24f, y0, 0.3f}), glm::vec3(0.16f)));
+  place("snowman", glm::scale(glm::rotate(glm::translate(I, {0.15f, y0, 0.33f}), 0.4f, {0, 1, 0}), glm::vec3(0.12f)));
+  place("lantern", glm::scale(glm::translate(I, {0.0f, y0, 0.3f}), glm::vec3(0.13f)));
 
-  // Snow and glass go last: the renderer draws transparent nodes in scene order.
+  // Environment (Poly Haven "Blaubeuren Church Square", CC0: a snowy old-town square at night): drawn as the background and
+  // reflected/refracted by the glass. stb converts the HDR to 8-bit on load.
+  auto env = std::make_shared<Texture>();
+  env->UpdateImage(*Image::LoadPNG(GetAssetDir() + "env/blaubeuren_church_square_2k.hdr", false));
+  auto sky_shader = std::make_shared<GlobeShader>("sky");
+  sky_shader->env_map = env;
+  auto sky = make_unique<SceneNode>();
+  sky->CreateComponent<ShadingComponent>(sky_shader);
+  sky->CreateComponent<RenderingComponent>(std::shared_ptr<VertexObject>(PrimitiveFactory::CreateQuad()));
+  root.AddChild(std::move(sky));
+
+  // Snow, then the glass, which refracts the rendered interior in a post-process.
   auto globe = make_unique<GlobeNode>(grid_n_, flakes_);
   globe->camera = camera_ptr;
   globe_ = globe.get();
   root.AddChild(std::move(globe));
   auto glass = make_unique<SceneNode>();
-  glass->CreateComponent<ShadingComponent>(std::make_shared<GlobeShader>("glass"));
+  glass_ = std::make_shared<GlobeShader>("glass", true);
+  glass_->env_map = env;
+  glass->CreateComponent<ShadingComponent>(glass_);
   glass->CreateComponent<RenderingComponent>(ToVertexObject(geom::sphere(1.f, 48, 96)));
   root.AddChild(std::move(glass));
 }
@@ -136,6 +150,13 @@ void SnowGlobeApp::DrawGUI() {
   bool swirl = globe_->snow_shader->show_vorticity > 0.f;
   if (ImGui::Checkbox("color snow by swirl", &swirl)) globe_->snow_shader->show_vorticity = swirl ? 1.f : 0.f;
   if (ImGui::Button("re-scatter snow")) globe_->snow.scatter();
+  ImGui::Text("glass:");
+  ImGui::SameLine();
+  ImGui::RadioButton("none", &glass_->glass_mode, 0);
+  ImGui::SameLine();
+  ImGui::RadioButton("refraction", &glass_->glass_mode, 1);
+  ImGui::SameLine();
+  ImGui::RadioButton("+ Fresnel", &glass_->glass_mode, 2);
   ImGui::End();
 }
 }  // namespace GLOO
