@@ -86,6 +86,19 @@ void GlobeNode::Update(double dt) {
     snow.update(fluid, h, t, af, alpha);   // particles denser than water feel the shaking too
   }
   UploadFlakes();
+  // Mean water speed (world units / s) at a few fixed points, smoothed: drives the shimmer.
+  float speed = 0.f;
+  int count = 0;
+  for (int i = 1; i < 4; ++i)
+    for (int j = 1; j < 4; ++j)
+      for (int k = 1; k < 4; ++k) {
+        auto u = fluid.velocityAt({0.25f * i, 0.25f * j, 0.25f * k});
+        speed += std::sqrt(u.x * u.x + u.y * u.y + u.z * u.z) / world::kFluidR;
+        ++count;
+      }
+  GlobeLighting& L = *snow_shader->lighting;
+  L.flow = glm::mix(L.flow, std::min(speed / count, 1.f), 0.1f);
+  L.time = float(time_);
   sim_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 }  // namespace GLOO

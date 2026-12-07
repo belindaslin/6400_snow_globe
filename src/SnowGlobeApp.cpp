@@ -242,6 +242,7 @@ void SnowGlobeApp::DrawGUI() {
   ImGui::RadioButton("refraction", &glass_->glass_mode, 1);
   ImGui::SameLine();
   ImGui::RadioButton("+ Fresnel", &glass_->glass_mode, 2);
+  ImGui::Checkbox("water (tint, haze, dispersion)", &lighting_->water);
   bool warm = warm_nodes_[0]->IsActive();
   if (ImGui::Checkbox("warm lamps", &warm)) {
     for (auto* n : warm_nodes_) n->SetActive(warm);
