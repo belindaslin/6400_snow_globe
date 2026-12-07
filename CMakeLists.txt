@@ -33,7 +33,7 @@ target_compile_definitions(gloo PUBLIC IMGUI_IMPL_OPENGL_LOADER_GLAD)
 target_link_libraries(gloo PUBLIC glfw glm::glm)
 
 # Fluid solver: pure C++, no GL dependency (headless-testable, easy to time).
-add_library(fluid src/fluid/fluid3d.cpp src/snow/particles.cpp)
+add_library(fluid src/fluid/fluid3d.cpp src/snow/particles.cpp src/snow/cover.cpp)
 target_include_directories(fluid PUBLIC src)
 target_link_libraries(fluid PUBLIC glm::glm)
 target_compile_options(fluid PRIVATE -Wall -Wextra)
@@ -42,5 +42,5 @@ add_executable(fluid_test tests/fluid_test.cpp)
 target_link_libraries(fluid_test PRIVATE fluid)
 
 # App on the gloo framework (OpenGL 3.3 core).
-add_executable(snowglobe src/main.cpp src/SnowGlobeApp.cpp src/GlobeNode.cpp src/render/GlobeShader.cpp)
+add_executable(snowglobe src/main.cpp src/SnowGlobeApp.cpp src/GlobeNode.cpp src/render/GlobeShader.cpp src/render/SnowCover.cpp)
 target_link_libraries(snowglobe PRIVATE gloo fluid)

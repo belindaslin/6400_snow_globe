@@ -26,6 +26,7 @@ public:
                 glm::vec3 alpha = glm::vec3(0));
     int count() const { return int(pos.size()); }
     int restingCount() const;
+    void restingSnowWorld(std::vector<glm::vec3>& out) const;   // world positions of resting snow flakes (not glitter)
     // The village turned by dTheta (radians, about the vertical axis): flakes resting on roofs and
     // trees ride along, and every resting flake is re-seated on whatever surface is now under it.
     void carryResting(float dTheta);

@@ -1,6 +1,7 @@
 // Headless checks: divergence after projection, and no flow through the glass.
 #include "fluid/fluid3d.h"
 #include "snow/particles.h"
+#include "snow/cover.h"
 #include "world.h"
 #include <cstdio>
 #include <cmath>
@@ -115,6 +116,24 @@ int main() {
         run(0.6f, Lspin, e1); run(0.f, Lrest, e2);
         std::printf("moving boundary: angular momentum %.4f spinning (mean|div| %.5f) vs %.4f still\n", Lspin, e1, Lrest);
         if (!(Lspin > 0.01f) || std::fabs(Lrest) > 1e-3f || !(e1 < 0.05f)) { std::puts("  FAIL: moving boundary"); ++fails; }
+    }
+    // Accumulated snow: cover builds where flakes rest, and clears when a shake lifts them.
+    {
+        world::setVillageAngle(0.f);
+        Fluid3D g4(32, world::kFluidR, world::isObstacle, world::isCabin); g4.vorticityEps = 4.f;
+        Snow sn4(4000);                                   // starts settled on the ground and roofs
+        CoverField cf; std::vector<glm::vec3> rest;
+        float t4 = 0; float built = 0, cleared = 1e9f, again = 0;
+        for (int s = 0; s < 60 * 40; ++s, t4 += dt) {
+            glm::vec3 al = s >= 300 && s < 390 ? glm::vec3(std::sin(t4 * 13.f), std::sin(t4 * 11.f + 1.f), std::cos(t4 * 9.f)) * 200.f : glm::vec3(0);
+            g4.step(dt, {0, 0, 0}, {al.x, al.y, al.z}); sn4.update(g4, dt, t4);
+            sn4.restingSnowWorld(rest); cf.update(rest, dt);
+            if (s == 299) built = cf.mean();
+            if (s >= 300 && s < 600) cleared = std::min(cleared, cf.mean());
+        }
+        again = cf.mean();
+        std::printf("snow cover (mean over the ground): settled %.3f -> min after the shake %.3f -> resettled %.3f\n", built, cleared, again);
+        if (!(built > 0.3f) || !(cleared < 0.6f * built) || !(again > 0.7f * built)) { std::puts("  FAIL: snow cover"); ++fails; }
     }
     std::puts(fails ? "FAIL" : "PASS");
     return fails;

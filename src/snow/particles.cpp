@@ -37,6 +37,12 @@ void Snow::scatter() {
     }
 }
 
+void Snow::restingSnowWorld(std::vector<glm::vec3>& out) const {
+    out.clear();
+    for (size_t i = 0; i < pos.size(); ++i)
+        if (rest[i] && kind[i] == 0) out.push_back(world::toWorld(pos[i]));
+}
+
 int Snow::restingCount() const {
     int c = 0; for (auto r : rest) c += r; return c;
 }

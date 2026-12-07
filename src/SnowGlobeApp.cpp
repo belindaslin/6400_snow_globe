@@ -19,6 +19,7 @@
 #include "gloo/debug/PrimitiveFactory.hpp"
 #include "gloo/shaders/PhongShader.hpp"
 #include "render/GlobeShader.hpp"
+#include "render/SnowCover.hpp"
 #include "render/WindowShader.hpp"
 #include "render/mesh.h"
 #include "world.h"
@@ -114,6 +115,16 @@ void SnowGlobeApp::SetupScene() {
     }
   }
 
+  // Accumulated snow draped over the ground, roofs and trees (built while the village is at angle 0).
+  cover_ = std::make_shared<SnowCover>();
+  cover_->shader->lighting = lighting_;
+  {
+    auto cover_node = make_unique<SceneNode>();
+    cover_node->CreateComponent<ShadingComponent>(cover_->shader);
+    cover_node->CreateComponent<RenderingComponent>(cover_->mesh);
+    village_->AddChild(std::move(cover_node));
+  }
+
   auto phong = std::make_shared<PhongShader>();
   window_shader_ = std::make_shared<WindowShader>(2.5f);   // cabin windows: Phong + warm emissive glass
   auto add = [&](std::shared_ptr<VertexObject> mesh, const glm::mat4& M, glm::vec3 color) {
@@ -199,6 +210,7 @@ void SnowGlobeApp::SetupScene() {
   globe->snow_shader->lighting = lighting_;
   globe->snow_shader->env_map = env;
   globe_ = globe.get();
+  globe_->cover = cover_.get();
   // Follow the village's turn: rotate its node and the lamp positions the particle/water shaders use.
   globe_->village_changed = [this]() {
     glm::quat q = glm::angleAxis(world::villageAngle, glm::vec3(0, 1, 0));
@@ -270,6 +282,7 @@ void SnowGlobeApp::DrawGUI() {
     for (auto* n : warm_nodes_) n->SetActive(warm);
     lighting_->num_points = warm ? num_warm_points_ : 0;
   }
+  ImGui::SliderFloat("snow layer", &cover_->field.strength, 0.f, 3.f);
   ImGui::SliderFloat("window glow", &window_shader_->glow_, 0.f, 6.f);
   ImGui::SliderFloat("exposure", &lighting_->exposure, 0.3f, 3.f);
   ImGui::SliderFloat("bloom", &lighting_->bloom, 0.f, 2.f);

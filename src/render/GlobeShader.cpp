@@ -36,6 +36,11 @@ void GlobeShader::SetCamera(const CameraComponent& camera) const {
     env_map->BindToUnit(2);
     SetUniform("env_map", 2);
   }
+  if (cover_map != nullptr) {
+    cover_map->BindToUnit(7);
+    SetUniform("cover_map", 7);
+    SetUniform("cover_thick", cover_thick);
+  }
   const GlobeLighting& L = *lighting;
   SetUniform("key_dir", glm::normalize(L.key_dir));
   SetUniform("key_color", L.key_color);

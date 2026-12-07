@@ -93,6 +93,7 @@ void GlobeNode::Update(double dt) {
     snow.update(fluid, h, t, af, alpha);   // particles denser than water feel the shaking too
   }
   if (steps > 0 && village_spin != 0.f && village_changed) village_changed();
+  if (cover) cover->Update(snow, float(dt));
   UploadFlakes();
   // Mean water speed (world units / s) at a few fixed points, smoothed: drives the shimmer.
   float speed = 0.f;

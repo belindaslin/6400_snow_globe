@@ -35,6 +35,8 @@ class GlobeShader : public ShaderProgram {
   float show_vorticity = 0.f;        // particle colors: 0 natural, 1 swirl heat-map
   int glass_mode = 2;                 // 0 no glass, 1 refraction, 2 refraction + Fresnel reflection
   std::shared_ptr<Texture> env_map;   // equirectangular environment
+  std::shared_ptr<Texture> cover_map; // accumulated-snow cover (cover shader)
+  float cover_thick = 0.012f;         // height full snow cover lifts the layer (world units)
   float env_turn = 0.17f;             // its yaw (turns): faces the street with string lights
   std::shared_ptr<GlobeLighting> lighting = std::make_shared<GlobeLighting>();
 

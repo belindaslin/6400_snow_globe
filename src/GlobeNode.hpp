@@ -6,6 +6,7 @@
 #include "gloo/SceneNode.hpp"
 #include "gloo/VertexObject.hpp"
 #include "render/GlobeShader.hpp"
+#include "render/SnowCover.hpp"
 #include "snow/particles.h"
 
 namespace GLOO {
@@ -25,6 +26,7 @@ class GlobeNode : public SceneNode {
   // rebuilt, resting flakes are carried along, and village_changed() lets the scene follow.
   float village_spin = 0.3f;
   std::function<void()> village_changed;
+  SnowCover* cover = nullptr;   // accumulated snow; rebuilt from the resting flakes every frame
 
  private:
   void UploadFlakes();
