@@ -24,6 +24,8 @@ class SnowGlobeApp : public Application {
   GlobeNode* globe_ = nullptr;
   std::shared_ptr<GlobeShader> glass_;
   std::shared_ptr<GlobeLighting> lighting_;
+  SceneNode* village_ = nullptr;         // parent of everything that turns with the village
+  std::vector<glm::vec3> point_local_;   // lamp positions in the village's frame
   std::vector<SceneNode*> warm_nodes_;   // the lamps' point lights and glow sprites
   int num_warm_points_ = 0;
 };

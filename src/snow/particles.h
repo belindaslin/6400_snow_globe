@@ -26,6 +26,9 @@ public:
                 glm::vec3 alpha = glm::vec3(0));
     int count() const { return int(pos.size()); }
     int restingCount() const;
+    // The village turned by dTheta (radians, about the vertical axis): flakes resting on roofs and
+    // trees ride along, and every resting flake is re-seated on whatever surface is now under it.
+    void carryResting(float dTheta);
     void worldPositions(std::vector<glm::vec3>& out) const;
     // Per particle: (|omega| there, kind, random 0..1, 1) and the flat face's normal (world).
     void renderData(const Fluid3D& fluid, std::vector<glm::vec4>& color, std::vector<glm::vec3>& normal) const;

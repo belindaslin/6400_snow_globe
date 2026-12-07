@@ -41,6 +41,20 @@ int Snow::restingCount() const {
     int c = 0; for (auto r : rest) c += r; return c;
 }
 
+void Snow::carryResting(float dTheta) {
+    const float c = std::cos(dTheta), s = std::sin(dTheta);
+    for (size_t i = 0; i < pos.size(); ++i) {
+        if (!rest[i]) continue;
+        vec3 w = world::toWorld(pos[i]);
+        if (w.y > world::kGroundTop + 0.02f) {   // on a roof or tree: turn with it (glm::rotate about +y)
+            float x = w.x * c + w.z * s, z = -w.x * s + w.z * c;
+            w.x = x; w.z = z;
+        }
+        w.y = world::restHeight(w.x, w.z);
+        pos[i] = world::toFluid(w);
+    }
+}
+
 // Land on the roofs / ground (on their visible surfaces) and stay inside the glass.
 void Snow::collide(vec3& x, bool& rest) const {
     vec3 w = world::toWorld(x);

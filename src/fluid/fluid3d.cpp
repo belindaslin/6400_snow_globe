@@ -5,9 +5,10 @@
 
 using Vec3 = Fluid3D::Vec3;
 
-Fluid3D::Fluid3D(int n, float sphereRadius, std::function<bool(float, float, float)> extraSolid)
-    : N(n), H(1.0f / n), R(sphereRadius),
-      solid(n * n * n, 0),
+Fluid3D::Fluid3D(int n, float sphereRadius, std::function<bool(float, float, float)> extraSolid,
+                 std::function<bool(float, float, float)> movingSolid)
+    : N(n), H(1.0f / n), R(sphereRadius), extraSolid_(std::move(extraSolid)), movingSolid_(std::move(movingSolid)),
+      solid(n * n * n, 0), moving(n * n * n, 0),
       u((n + 1) * n * n, 0.f), v(n * (n + 1) * n, 0.f), w(n * n * (n + 1), 0.f),
       u0(u.size()), v0(v.size()), w0(w.size()),
       p(n * n * n, 0.f), div(n * n * n, 0.f), pTmp(n * n * n, 0.f),
@@ -15,12 +16,88 @@ Fluid3D::Fluid3D(int n, float sphereRadius, std::function<bool(float, float, flo
     for (int k = 0; k < N; ++k)
         for (int j = 0; j < N; ++j)
             for (int i = 0; i < N; ++i) {
-                float x = (i + 0.5f) * H - 0.5f, y = (j + 0.5f) * H - 0.5f, z = (k + 0.5f) * H - 0.5f;
-                bool s = (x * x + y * y + z * z > R * R);
-                if (!s && extraSolid) s = extraSolid(x + 0.5f, y + 0.5f, z + 0.5f);
-                solid[cidx(i, j, k)] = s;
+                solid[cidx(i, j, k)] = computeSolid(i, j, k);
+                moving[cidx(i, j, k)] = computeMoving(i, j, k);
             }
     buildPreconditioner();
+}
+
+bool Fluid3D::computeMoving(int i, int j, int k) const {
+    if (!movingSolid_) return false;
+    float x = (i + 0.5f) * H - 0.5f, y = (j + 0.5f) * H - 0.5f, z = (k + 0.5f) * H - 0.5f;
+    return x * x + y * y + z * z <= R * R && movingSolid_(x + 0.5f, y + 0.5f, z + 0.5f);
+}
+
+bool Fluid3D::computeSolid(int i, int j, int k) const {
+    float x = (i + 0.5f) * H - 0.5f, y = (j + 0.5f) * H - 0.5f, z = (k + 0.5f) * H - 0.5f;
+    if (x * x + y * y + z * z > R * R) return true;
+    return extraSolid_ && extraSolid_(x + 0.5f, y + 0.5f, z + 0.5f);
+}
+
+int Fluid3D::rebuildSolid() {
+    int changed = 0;
+    for (int k = 0; k < N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i) {
+        int c = cidx(i, j, k);
+        bool s = computeSolid(i, j, k);
+        moving[c] = computeMoving(i, j, k);
+        if (s == bool(solid[c])) continue;
+        solid[c] = s; p[c] = 0.f; ++changed;
+    }
+    if (changed) {
+        dragDirty = true;
+        enforceBoundary();      // zero the faces that just closed
+        buildPreconditioner();  // the pressure matrix's stencil changed
+    }
+    return changed;
+}
+
+// Distance (in cells, 6-neighbour chamfer sweeps through fluid cells) from the nearest village
+// cell, turned into a smooth weight: 1 at the village, 0 at dragReach.
+void Fluid3D::buildDragField() {
+    const int n3 = N * N * N;
+    const float far = 1e9f, reachCells = std::max(dragReach / H, 1e-3f);
+    std::vector<float> d(n3, far);
+    for (int c = 0; c < n3; ++c) if (moving[c]) d[c] = 0.f;
+    auto relax = [&](int i, int j, int k, int ni, int nj, int nk) {
+        if (ni < 0 || nj < 0 || nk < 0 || ni >= N || nj >= N || nk >= N) return;
+        int c = cidx(i, j, k);
+        if (solid[c] && !moving[c]) return;   // the glass and base don't conduct the village's influence
+        d[c] = std::min(d[c], d[cidx(ni, nj, nk)] + 1.f);
+    };
+    for (int k = 0; k < N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i) {
+        relax(i, j, k, i - 1, j, k); relax(i, j, k, i, j - 1, k); relax(i, j, k, i, j, k - 1);
+    }
+    for (int k = N - 1; k >= 0; --k) for (int j = N - 1; j >= 0; --j) for (int i = N - 1; i >= 0; --i) {
+        relax(i, j, k, i + 1, j, k); relax(i, j, k, i, j + 1, k); relax(i, j, k, i, j, k + 1);
+    }
+    dragW.assign(n3, 0.f);
+    for (int c = 0; c < n3; ++c) {
+        if (solid[c]) continue;
+        float t = 1.f - std::clamp(d[c] / reachCells, 0.f, 1.f);
+        dragW[c] = t * t * (3.f - 2.f * t);
+    }
+    dragDirty = false; dragReachBuilt = dragReach;
+}
+
+void Fluid3D::applyVillageDrag(float dt) {
+    if (dragStrength <= 0.f || wallSpin == 0.f) return;
+    if (dragDirty || dragReachBuilt != dragReach) buildDragField();
+    auto wgt = [&](int i, int j, int k) { return (i < 0 || j < 0 || k < 0 || i >= N || j >= N || k >= N) ? 0.f : dragW[cidx(i, j, k)]; };
+    // u faces relax toward wallSpin*r_z, w faces toward -wallSpin*r_x (omega x r about the globe's axis).
+    for (int k = 0; k < N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i <= N; ++i) {
+        if (!uOpen(i, j, k)) continue;
+        float wg = 0.5f * (wgt(i - 1, j, k) + wgt(i, j, k));
+        if (wg <= 0.f) continue;
+        float target = wallSpin * ((k + 0.5f) * H - 0.5f), a = 1.f - std::exp(-dragStrength * wg * dt);
+        u[uidx(i, j, k)] += (target - u[uidx(i, j, k)]) * a;
+    }
+    for (int k = 0; k <= N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i) {
+        if (!wOpen(i, j, k)) continue;
+        float wg = 0.5f * (wgt(i, j, k - 1) + wgt(i, j, k));
+        if (wg <= 0.f) continue;
+        float target = -wallSpin * ((i + 0.5f) * H - 0.5f), a = 1.f - std::exp(-dragStrength * wg * dt);
+        w[widx(i, j, k)] += (target - w[widx(i, j, k)]) * a;
+    }
 }
 
 // Matrix of  sum_open_nb (p_c - p_nb) = -h^2 div : diagonal = #open faces, -1 per open face.
@@ -146,13 +223,27 @@ bool Fluid3D::uOpen(int i, int j, int k) const { return !cellSolid(i - 1, j, k) 
 bool Fluid3D::vOpen(int i, int j, int k) const { return !cellSolid(i, j - 1, k) && !cellSolid(i, j, k); }
 bool Fluid3D::wOpen(int i, int j, int k) const { return !cellSolid(i, j, k - 1) && !cellSolid(i, j, k); }
 
+// Closed faces hold the wall's normal velocity: 0 for the glass and base, omega x r where water
+// touches the turning village. With omega = wallSpin * y_hat and r from the globe's axis,
+// omega x r = wallSpin * (r_z, 0, -r_x), so only u and w faces can move.
 void Fluid3D::enforceBoundary() {
+    // True if the face between cells a and b is a moving wall: one side village, the other water.
+    auto wall = [&](int ai, int aj, int ak, int bi, int bj, int bk) {
+        if (wallSpin == 0.f) return false;
+        bool ina = ai >= 0 && aj >= 0 && ak >= 0 && ai < N && aj < N && ak < N;
+        bool inb = bi >= 0 && bj >= 0 && bk >= 0 && bi < N && bj < N && bk < N;
+        if (!ina || !inb) return false;
+        int a = cidx(ai, aj, ak), b = cidx(bi, bj, bk);
+        return (moving[a] && !solid[b]) || (moving[b] && !solid[a]);
+    };
     for (int k = 0; k < N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i <= N; ++i)
-        if (!uOpen(i, j, k)) u[uidx(i, j, k)] = 0.f;
+        if (!uOpen(i, j, k))
+            u[uidx(i, j, k)] = wall(i - 1, j, k, i, j, k) ? wallSpin * ((k + 0.5f) * H - 0.5f) : 0.f;
     for (int k = 0; k < N; ++k) for (int j = 0; j <= N; ++j) for (int i = 0; i < N; ++i)
         if (!vOpen(i, j, k)) v[vidx(i, j, k)] = 0.f;
     for (int k = 0; k <= N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i)
-        if (!wOpen(i, j, k)) w[widx(i, j, k)] = 0.f;
+        if (!wOpen(i, j, k))
+            w[widx(i, j, k)] = wall(i, j, k - 1, i, j, k) ? -wallSpin * ((i + 0.5f) * H - 0.5f) : 0.f;
 }
 
 // Trilinear sample of a face-centered field, grid coords (gx,gy,gz), clamped.
@@ -204,7 +295,7 @@ void Fluid3D::diffuse(float dt) {
         auto idx = [&](int i, int j, int k) { return (k * ny + j) * nx + i; };
         auto nb = [&](int i, int j, int k) {
             if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return 0.f;
-            return open(i, j, k) ? f[idx(i, j, k)] : 0.f;
+            return f[idx(i, j, k)];   // closed faces hold the wall velocity (0 at the glass)
         };
         for (int it = 0; it < diffuseIters; ++it)
             for (int k = 0; k < nz; ++k) for (int j = 0; j < ny; ++j) for (int i = 0; i < nx; ++i) {
@@ -357,6 +448,7 @@ void Fluid3D::addVorticityConfinement(float dt, float eps) {
 void Fluid3D::step(float dt, Vec3 accel, Vec3 alpha) {
     addAcceleration(dt, accel, alpha);
     addVorticityConfinement(dt, vorticityEps);
+    applyVillageDrag(dt);
     diffuse(dt);
     advect(dt);
     project();
@@ -365,6 +457,7 @@ void Fluid3D::step(float dt, Vec3 accel, Vec3 alpha) {
     for (auto& x : u) x *= k;
     for (auto& x : v) x *= k;
     for (auto& x : w) x *= k;
+    if (wallSpin != 0.f) enforceBoundary();   // damping must not slow the moving walls
 }
 
 Fluid3D::DivStats Fluid3D::divergence() const {

@@ -65,6 +65,57 @@ int main() {
     int settled = snow.restingCount();
     std::printf("snow: resting at start %d; above lower third 3s after twist %d; resting after 40s %d (of 2000)\n", start, aloft, settled);
     if (start < 1990 || aloft < 700 || settled < 1900) ++fails;
+    // Spinning village: the solid mask is rebuilt every step and resting flakes ride the roofs.
+    {
+        world::setVillageAngle(0.f);
+        Fluid3D g2(32, world::kFluidR, world::isObstacle); g2.vorticityEps = 4.f; Snow sn(2000);
+        int changed = 0, n3 = 32 * 32 * 32, solidCells0 = 0;
+        for (int c = 0; c < n3; ++c) solidCells0 += g2.isSolid(c % 32, (c / 32) % 32, c / (32 * 32));
+        float t2 = 0; const float spin = 0.6f;   // fast: 2x the app default, a full turn in ~10 s
+        for (int s = 0; s < 60 * 12; ++s, t2 += dt) {
+            world::setVillageAngle(world::villageAngle + spin * dt);
+            changed += g2.rebuildSolid();
+            sn.carryResting(spin * dt);
+            glm::vec3 al = s < 60 ? glm::vec3(std::sin(t2 * 13.f), std::sin(t2 * 11.f + 1.f), std::cos(t2 * 9.f)) * 200.f : glm::vec3(0);
+            g2.step(dt, {0, 0, 0}, {al.x, al.y, al.z}); sn.update(g2, dt, t2);
+        }
+        int solidCells1 = 0, buried = 0;
+        for (int c = 0; c < n3; ++c) solidCells1 += g2.isSolid(c % 32, (c / 32) % 32, c / (32 * 32));
+        std::vector<glm::vec3> wp2; sn.worldPositions(wp2);
+        for (auto& p : wp2) { glm::vec3 f = world::toFluid(p); buried += world::isObstacle(f.x, f.y, f.z); }
+        auto d = g2.divergence();
+        std::printf("spinning village: %d cells changed, solid %d -> %d, mean|div| %.5f, flakes inside walls %d/2000\n",
+                    changed, solidCells0, solidCells1, d.meanAbs, buried);
+        if (changed < 100 || !std::isfinite(d.meanAbs) || d.meanAbs > 0.05f || buried > 20) { std::puts("  FAIL: spinning village"); ++fails; }
+        world::setVillageAngle(0.f);
+    }
+    // Moving boundary: a spinning village must put angular momentum into the water, in the same
+    // sense as its turn (L_y = sum r_z u_x - r_x u_z > 0 for wallSpin > 0), and none when still.
+    {
+        auto run = [&](float spin, float& L, float& wallErr) {
+            world::setVillageAngle(0.f);
+            Fluid3D g3(32, world::kFluidR, world::isObstacle, world::isCabin);
+            for (int s = 0; s < 60 * 6; ++s) {
+                g3.wallSpin = spin;
+                world::setVillageAngle(world::villageAngle + spin * dt);
+                g3.rebuildSolid();
+                g3.step(dt, {0, 0, 0});
+            }
+            L = 0;
+            for (int k = 0; k < 32; ++k) for (int i = 0; i < 32; ++i) for (int j = 0; j < 32; ++j) {
+                if (g3.isSolid(i, j, k)) continue;
+                float x = (i + .5f) / 32, y = (j + .5f) / 32, z = (k + .5f) / 32;
+                auto u = g3.velocityAt({x, y, z});
+                L += (z - .5f) * u.x - (x - .5f) * u.z;
+            }
+            auto dv = g3.divergence(); wallErr = dv.meanAbs;
+            world::setVillageAngle(0.f);
+        };
+        float Lspin, Lrest, e1, e2;
+        run(0.6f, Lspin, e1); run(0.f, Lrest, e2);
+        std::printf("moving boundary: angular momentum %.4f spinning (mean|div| %.5f) vs %.4f still\n", Lspin, e1, Lrest);
+        if (!(Lspin > 0.01f) || std::fabs(Lrest) > 1e-3f || !(e1 < 0.05f)) { std::puts("  FAIL: moving boundary"); ++fails; }
+    }
     std::puts(fails ? "FAIL" : "PASS");
     return fails;
 }

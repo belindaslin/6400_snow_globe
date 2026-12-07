@@ -13,7 +13,7 @@
 
 namespace GLOO {
 GlobeNode::GlobeNode(int grid_n, int flakes, int glitter)
-    : fluid(grid_n, world::kFluidR, world::isObstacle), snow(flakes, 1, true, glitter) {
+    : fluid(grid_n, world::kFluidR, world::isObstacle, world::isCabin), snow(flakes, 1, true, glitter) {
   fluid.vorticityEps = 4.f;
   fluid.trackVorticity = true;
   snow_shader = std::make_shared<GlobeShader>("snow");
@@ -82,9 +82,17 @@ void GlobeNode::Update(double dt) {
     if (glm::length(alpha) > 300.f) alpha *= 300.f / glm::length(alpha);
     mouse_vel_ *= 0.8f;
     if (!std::isfinite(af.x + af.y + af.z + alpha.x + alpha.y + alpha.z)) af = alpha = glm::vec3(0);  // never poison the fluid
+    fluid.wallSpin = village_spin;   // the cabins' faces drag the water (moving boundary)
+    if (village_spin != 0.f) {
+      float d = village_spin * h;
+      world::setVillageAngle(world::villageAngle + d);
+      fluid.rebuildSolid();
+      snow.carryResting(d);
+    }
     fluid.step(h, {af.x, af.y, af.z}, {alpha.x, alpha.y, alpha.z});
     snow.update(fluid, h, t, af, alpha);   // particles denser than water feel the shaking too
   }
+  if (steps > 0 && village_spin != 0.f && village_changed) village_changed();
   UploadFlakes();
   // Mean water speed (world units / s) at a few fixed points, smoothed: drives the shimmer.
   float speed = 0.f;

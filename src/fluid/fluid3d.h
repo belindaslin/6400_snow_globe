@@ -12,8 +12,28 @@ public:
     struct Vec3 { float x, y, z; };
 
     // extraSolid(x,y,z) (fluid coords) marks additional solid cells, e.g. the base and the village.
+    // movingSolid(x,y,z) marks which of those cells belong to a body that turns about the vertical
+    // axis through the globe's center (the village); see wallSpin.
     explicit Fluid3D(int n, float sphereRadius = 0.48f,
-                     std::function<bool(float, float, float)> extraSolid = nullptr);
+                     std::function<bool(float, float, float)> extraSolid = nullptr,
+                     std::function<bool(float, float, float)> movingSolid = nullptr);
+
+    // Re-evaluate the solid mask (sphere + extraSolid) after extraSolid's geometry has moved, e.g. a
+    // spinning village. Cells that became solid are cleared; faces that became open start at rest
+    // and the next projection pulls them into the flow. Rebuilds the CG preconditioner only if the
+    // mask changed. Returns the number of cells that changed.
+    int rebuildSolid();
+
+    // Moving boundary: the normal velocity on a face between water and a movingSolid cell is that
+    // of the body's rigid rotation, omega x r with omega = wallSpin about +y (rad/s). Other closed
+    // faces (glass, base) stay at 0. This is what lets a spinning village drag the water around.
+    float wallSpin = 0.f;
+    // Drag zone (no-slip with a longer reach): water within dragReach (fluid units) of the turning
+    // village has its horizontal velocity relaxed toward the village's rigid rotation at rate
+    // dragStrength (1/s), fading out with distance. The wall-normal condition above only displaces
+    // water at the cabins; this tangential drag is what spins up a swirl that fills the globe.
+    float dragStrength = 6.f;
+    float dragReach = 0.3f;
 
     int n() const { return N; }
     float h() const { return H; }
@@ -63,6 +83,15 @@ private:
     int N;
     float H;
     float R;
+    std::function<bool(float, float, float)> extraSolid_, movingSolid_;
+    std::vector<unsigned char> moving;   // solid cells that belong to the turning body
+    bool computeSolid(int i, int j, int k) const;
+    bool computeMoving(int i, int j, int k) const;
+    std::vector<float> dragW;            // per cell, 1 at the village fading to 0 at dragReach
+    bool dragDirty = true;
+    float dragReachBuilt = -1.f;
+    void buildDragField();
+    void applyVillageDrag(float dt);
     std::vector<unsigned char> solid;
     std::vector<float> u, v, w;          // face velocities
     std::vector<float> u0, v0, w0;       // scratch for advection

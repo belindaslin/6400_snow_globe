@@ -12,6 +12,19 @@ constexpr float kGroundRadius = 0.8f; // sqrt(1 - 0.6^2): the glass's radius at 
 constexpr float kGroundY = -0.5f;     // the village platform: a snow layer raised above the base rim
 constexpr float kGroundTop = kGroundY + 0.012f;   // top face of the snowy ground disk
 
+// The village (cabins, trees) can spin about the globe's vertical axis. villageAngle is its current
+// turn in radians (same sense as glm::rotate about +y); cabins() / trees() positions are in the
+// village's own frame, so every world-space query below first maps into that frame.
+inline float villageAngle = 0.f, villageCos = 1.f, villageSin = 0.f;
+inline void setVillageAngle(float a) {
+    a = std::fmod(a, 6.28318531f);
+    villageAngle = a; villageCos = std::cos(a); villageSin = std::sin(a);
+}
+// World (x, z) -> village frame (rotation by -villageAngle).
+inline glm::vec2 toVillage(float x, float z) {
+    return {x * villageCos - z * villageSin, x * villageSin + z * villageCos};
+}
+
 inline glm::vec3 toWorld(const glm::vec3& f) { return (f - 0.5f) / kFluidR; }
 inline glm::vec3 toFluid(const glm::vec3& w) { return w * kFluidR + 0.5f; }
 
@@ -50,21 +63,29 @@ inline const std::vector<Tree>& trees() {
 
 // True where the fluid cannot go besides the glass: the base below the ground
 // plane and the cabins (walls and the gable under the roof). Fluid coordinates.
-inline bool isObstacle(float fx, float fy, float fz) {
+// True inside a cabin: the part of the obstacles that turns with the village.
+inline bool isCabin(float fx, float fy, float fz) {
     glm::vec3 w = toWorld({fx, fy, fz});
-    if (w.y < kGroundY) return true;
+    if (w.y < kGroundY || w.y > kGroundY + kCabinScale * 2.44f) return false;   // below the floor / above the ridge
+    glm::vec2 v = toVillage(w.x, w.z);
     for (auto& c : cabins()) {
-        glm::vec2 l = cabinLocal(c, w.x, w.z);
+        glm::vec2 l = cabinLocal(c, v.x, v.y);
         if (std::abs(l.x) < 0.5f && std::abs(l.y) < 0.5f * c.cells && w.y < kGroundY + kCabinScale * roofTop(l.x))
             return true;
     }
     return false;
 }
+// Everything solid besides the glass: the base (static) and the cabins (they turn).
+inline bool isObstacle(float fx, float fy, float fz) {
+    return toWorld({fx, fy, fz}).y < kGroundY || isCabin(fx, fy, fz);
+}
 
 // Height where a settled flake sits at (x, z): on a cabin roof, on a tree, or on the ground
 // disk, just above the visible surface.
-inline float restHeight(float x, float z) {
+inline float restHeight(float wx, float wz) {
     float y = kGroundTop;
+    glm::vec2 v = toVillage(wx, wz);
+    float x = v.x, z = v.y;
     for (auto& c : cabins()) {
         glm::vec2 l = cabinLocal(c, x, z);
         if (std::abs(l.x) < 0.74f && std::abs(l.y) < 0.5f * c.cells + 0.2f)

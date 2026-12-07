@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <memory>
 
 #include "fluid/fluid3d.h"
@@ -20,6 +21,10 @@ class GlobeNode : public SceneNode {
   std::shared_ptr<GlobeShader> snow_shader;
   const CameraComponent* camera = nullptr;   // maps screen-space drags into the world
   double sim_ms = 0;   // last frame's simulation time
+  // The village turns about the vertical axis at village_spin rad/s. Each step the solid mask is
+  // rebuilt, resting flakes are carried along, and village_changed() lets the scene follow.
+  float village_spin = 0.3f;
+  std::function<void()> village_changed;
 
  private:
   void UploadFlakes();

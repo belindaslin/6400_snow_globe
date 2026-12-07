@@ -25,6 +25,13 @@
 namespace GLOO {
 void SnowGlobeApp::SetupScene() {
   SceneNode& root = scene_->GetRootNode();
+  world::setVillageAngle(0.f);
+
+  // Everything that turns with the village (cabins, trees, lantern, snowman, their lamps) lives
+  // under one node that is rotated about the vertical axis; the base and ground disk stay put.
+  auto village = make_unique<SceneNode>();
+  village_ = village.get();
+  root.AddChild(std::move(village));
 
   // Camera: right-drag orbits, scroll zooms (left-drag is reserved for shaking).
   auto camera = make_unique<ArcBallCameraNode>(40.f, 4.f / 3.f, 4.2f);
@@ -77,7 +84,8 @@ void SnowGlobeApp::SetupScene() {
     node->GetTransform().SetPosition(p);
     node->CreateComponent<LightComponent>(light);
     warm_nodes_.push_back(node.get());
-    root.AddChild(std::move(node));
+    village_->AddChild(std::move(node));
+    point_local_.push_back(p);
     L.point_pos[L.num_points] = p;
     L.point_color[L.num_points++] = warm * power;
     glow(p, glm::vec3(1.f, 0.72f, 0.4f), 2.2f, 8.f, 0.08f, 0.1f * L.num_points);
@@ -134,7 +142,7 @@ void SnowGlobeApp::SetupScene() {
       node->CreateComponent<ShadingComponent>(phong);
       node->CreateComponent<RenderingComponent>(it->second.first).SetDrawRange(g.start_face_index, g.num_indices);
       node->CreateComponent<MaterialComponent>(g.material);
-      root.AddChild(std::move(node));
+      village_->AddChild(std::move(node));
     }
   };
 
@@ -187,6 +195,13 @@ void SnowGlobeApp::SetupScene() {
   globe->snow_shader->lighting = lighting_;
   globe->snow_shader->env_map = env;
   globe_ = globe.get();
+  // Follow the village's turn: rotate its node and the lamp positions the particle/water shaders use.
+  globe_->village_changed = [this]() {
+    glm::quat q = glm::angleAxis(world::villageAngle, glm::vec3(0, 1, 0));
+    village_->GetTransform().SetRotation(q);
+    for (size_t i = 0; i < point_local_.size() && i < size_t(GlobeLighting::kMaxPoints); ++i)
+      lighting_->point_pos[i] = q * point_local_[i];
+  };
   root.AddChild(std::move(globe));
   auto glow_vo = std::make_shared<VertexObject>();
   glow_vo->UpdatePositions(std::move(glow_pos));
@@ -198,7 +213,7 @@ void SnowGlobeApp::SetupScene() {
   glow_node->CreateComponent<ShadingComponent>(glow_shader);
   glow_node->CreateComponent<RenderingComponent>(glow_vo).SetDrawMode(DrawMode::Points);
   warm_nodes_.push_back(glow_node.get());
-  root.AddChild(std::move(glow_node));
+  village_->AddChild(std::move(glow_node));
   auto glass = make_unique<SceneNode>();
   glass_ = std::make_shared<GlobeShader>("glass", 1);
   glass_->env_map = env;
@@ -235,6 +250,9 @@ void SnowGlobeApp::DrawGUI() {
   ImGui::RadioButton("swirl colors", &swirl, 1);
   globe_->snow_shader->show_vorticity = float(swirl);
   if (ImGui::Button("re-scatter snow")) globe_->snow.scatter();
+  ImGui::SliderFloat("village spin (rad/s)", &globe_->village_spin, -1.f, 1.f);
+  ImGui::SliderFloat("village drag (1/s)", &globe_->fluid.dragStrength, 0.f, 10.f);
+  ImGui::SliderFloat("drag reach", &globe_->fluid.dragReach, 0.02f, 0.5f);
   ImGui::Text("glass:");
   ImGui::SameLine();
   ImGui::RadioButton("none", &glass_->glass_mode, 0);
