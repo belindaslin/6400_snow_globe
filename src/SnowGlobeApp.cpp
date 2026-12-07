@@ -14,6 +14,7 @@
 #include "gloo/components/ShadingComponent.hpp"
 #include "gloo/lights/AmbientLight.hpp"
 #include "gloo/lights/DirectionalLight.hpp"
+#include "gloo/lights/PointLight.hpp"
 #include "gloo/MeshLoader.hpp"
 #include "gloo/debug/PrimitiveFactory.hpp"
 #include "gloo/shaders/PhongShader.hpp"
@@ -36,19 +37,50 @@ void SnowGlobeApp::SetupScene() {
   const CameraComponent* camera_ptr = camera->GetComponentPtr<CameraComponent>();
   root.AddChild(std::move(camera));
 
-  // Lights: soft ambient plus a shadow-casting sun from the upper front-right.
+  // Lights for a winter night: a cool blue ambient fill, a warm shadow-casting key light from the
+  // upper front-right, and warm point lights at the lantern and over the cabin doors. The same
+  // values light the particles and the water (GlobeLighting).
+  lighting_ = std::make_shared<GlobeLighting>();
+  GlobeLighting& L = *lighting_;
+  L.ambient = {0.09f, 0.12f, 0.22f};
+  L.key_dir = -glm::normalize(glm::vec3(0.5f, 1.f, 0.6f));
+  L.key_color = glm::vec3(1.f, 0.72f, 0.40f) * 1.5f;
+  L.point_atten = {1.f, 0.f, 30.f};
   auto ambient = std::make_shared<AmbientLight>();
-  ambient->SetAmbientColor(glm::vec3(0.3f));
+  ambient->SetAmbientColor(L.ambient);
   root.CreateComponent<LightComponent>(ambient);
   auto sun = std::make_shared<DirectionalLight>();
-  glm::vec3 dir = -glm::normalize(glm::vec3(0.5f, 1.f, 0.6f));
-  sun->SetDirection(dir);
-  sun->SetDiffuseColor(glm::vec3(0.8f));
-  sun->SetSpecularColor(glm::vec3(0.3f));
+  sun->SetDirection(L.key_dir);
+  sun->SetDiffuseColor(L.key_color);
+  sun->SetSpecularColor(L.key_color * 0.4f);
   auto sun_node = make_unique<SceneNode>();
-  sun_node->GetTransform().SetMatrix4x4(glm::inverse(glm::lookAt(-4.f * dir, glm::vec3(0), {0, 0, 1})));
+  sun_node->GetTransform().SetMatrix4x4(glm::inverse(glm::lookAt(-4.f * L.key_dir, glm::vec3(0), {0, 0, 1})));
   sun_node->CreateComponent<LightComponent>(sun);
   root.AddChild(std::move(sun_node));
+
+  const float y0 = world::kGroundY;
+  auto warm_light = [&](glm::vec3 p, float power) {
+    const glm::vec3 warm(1.f, 0.6f, 0.26f);
+    auto light = std::make_shared<PointLight>();
+    light->SetDiffuseColor(warm * power);
+    light->SetSpecularColor(warm * power * 0.5f);
+    light->SetAttenuation(L.point_atten);
+    auto node = make_unique<SceneNode>();
+    node->GetTransform().SetPosition(p);
+    node->CreateComponent<LightComponent>(light);
+    warm_nodes_.push_back(node.get());
+    root.AddChild(std::move(node));
+    L.point_pos[L.num_points] = p;
+    L.point_color[L.num_points++] = warm * power;
+  };
+  warm_light({0.f, y0 + 0.2f, 0.3f}, 1.6f);   // the lantern's lamp
+  // A porch lamp over each cabin's door (local +z, scaled module units).
+  for (auto& c : world::cabins()) {
+    if (L.num_points == GlobeLighting::kMaxPoints) break;
+    float a = glm::radians(c.rotY), z = (0.5f * c.cells + 0.12f) * world::kCabinScale;
+    warm_light({c.x + z * std::sin(a), y0 + 0.85f * world::kCabinScale, c.z + z * std::cos(a)}, 0.7f);
+  }
+  num_warm_points_ = L.num_points;
 
   auto phong = std::make_shared<PhongShader>();
   auto add = [&](std::shared_ptr<VertexObject> mesh, const glm::mat4& M, glm::vec3 color) {
@@ -84,9 +116,8 @@ void SnowGlobeApp::SetupScene() {
   };
 
   // Wooden base and snowy ground disk.
-  const float y0 = world::kGroundY;
   const glm::mat4 I(1.f);
-  add(ToVertexObject(geom::cylinder(0.95f, -1.25f, world::kBaseTop, 64)), I, {0.35f, 0.22f, 0.12f});
+  add(ToVertexObject(geom::cylinder(0.95f, -1.25f, world::kBaseTop, 64)), I, {0.42f, 0.2f, 0.09f});
   add(ToVertexObject(geom::cylinder(world::kGroundRadius, world::kBaseTop, world::kGroundTop, 64)), I, {0.92f, 0.94f, 0.98f});
 
   // Cabins: a doorway in front, window walls on the sides, a plain back wall, corner posts, and a
@@ -132,7 +163,6 @@ void SnowGlobeApp::SetupScene() {
   globe->camera = camera_ptr;
   globe_ = globe.get();
   root.AddChild(std::move(globe));
-  lighting_ = std::make_shared<GlobeLighting>();   // exposure and bloom, shared by glass and composite
   auto glass = make_unique<SceneNode>();
   glass_ = std::make_shared<GlobeShader>("glass", 1);
   glass_->env_map = env;
@@ -176,6 +206,11 @@ void SnowGlobeApp::DrawGUI() {
   ImGui::RadioButton("refraction", &glass_->glass_mode, 1);
   ImGui::SameLine();
   ImGui::RadioButton("+ Fresnel", &glass_->glass_mode, 2);
+  bool warm = warm_nodes_[0]->IsActive();
+  if (ImGui::Checkbox("warm lamps", &warm)) {
+    for (auto* n : warm_nodes_) n->SetActive(warm);
+    lighting_->num_points = warm ? num_warm_points_ : 0;
+  }
   ImGui::SliderFloat("exposure", &lighting_->exposure, 0.3f, 3.f);
   ImGui::SliderFloat("bloom", &lighting_->bloom, 0.f, 2.f);
   ImGui::End();

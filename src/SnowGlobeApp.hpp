@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include <vector>
 
 #include "gloo/Application.hpp"
 
@@ -7,6 +8,7 @@ namespace GLOO {
 class GlobeNode;
 class GlobeShader;
 struct GlobeLighting;
+class SceneNode;
 // Snow globe scene on the gloo framework: camera, lights, base, village, and the simulated globe.
 class SnowGlobeApp : public Application {
  public:
@@ -22,5 +24,7 @@ class SnowGlobeApp : public Application {
   GlobeNode* globe_ = nullptr;
   std::shared_ptr<GlobeShader> glass_;
   std::shared_ptr<GlobeLighting> lighting_;
+  std::vector<SceneNode*> warm_nodes_;   // the lamps' point lights and glow sprites
+  int num_warm_points_ = 0;
 };
 }  // namespace GLOO
