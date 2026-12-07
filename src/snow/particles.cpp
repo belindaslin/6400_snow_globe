@@ -90,7 +90,11 @@ void Snow::update(const Fluid3D& fluid, float dt, float time, vec3 frameAccel, v
         bool r = false;
         collide(x, r);
         rest[i] = r;
-        if (r) vel[i] = vec3(0);
+        if (r) {
+            vel[i] = vec3(0);
+            if (kind[i] == 0)   // snow lies flat where it lands (glitter keeps its random tilt, for the sparkle)
+                normal[i] = glm::normalize(vec3(0.3f * normal[i].x, 1.f, 0.3f * normal[i].z));
+        }
         pos[i] = x;
     }
 }

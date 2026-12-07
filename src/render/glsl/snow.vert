@@ -1,7 +1,7 @@
 #version 330 core
 // Snow and glitter point sprites. Glitter is a flat mirror, so its whole shading (reflection,
 // glints, holographic tint) is per particle and done here. Snow is shaded per pixel as a small
-// translucent sphere in snow.frag.
+// flat translucent flake in snow.frag.
 uniform mat4 model_matrix, view_matrix, projection_matrix, world_to_light_ndc_matrix;
 uniform vec3 camera_position;
 uniform float point_scale;   // flake diameter (world units) * viewport height / 2
@@ -12,9 +12,9 @@ uniform int num_points;
 uniform vec3 point_pos[4], point_color[4];
 in vec3 vertex_position;
 in vec4 vertex_color;        // (local |vorticity|, kind: 0 snow / 1 glitter, random 0..1, 1)
-in vec3 vertex_normal;       // glitter: normal of its flat face
+in vec3 vertex_normal;       // normal of the flake's flat face (tumbles with the water)
 out float vorticity, kind, hue, lit, glint;
-out vec3 world_pos, glitter_color;
+out vec3 world_pos, glitter_color, flake_n;   // flake_n: the flake's face normal (world)
 const float PI = 3.14159265;
 vec3 Env(vec3 d) {
   return textureLod(env_map, vec2(atan(d.z, d.x) / (2.0 * PI) + 0.5 + env_turn, acos(clamp(-d.y, -1.0, 1.0)) / PI), 0.0).rgb;
@@ -40,7 +40,8 @@ void main() {
   hue = vertex_color.b;
   lit = Shadow(world.xyz);
   vec3 V = normalize(camera_position - world.xyz);
-  float size = 0.7 + 0.6 * fract(hue * 7.31);   // flakes vary in size
+  flake_n = normalize(vertex_normal);
+  float size = (0.7 + 0.6 * fract(hue * 7.31)) * 0.62;   // snow: many small flakes that vary in size
   glint = 0.0;
   glitter_color = vec3(0.0);
   if (kind > 0.5) {
