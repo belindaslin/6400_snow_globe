@@ -25,6 +25,8 @@ class Texture {
   void BindToUnit(int id) const;
   // Update the texture contents with "image"
   void UpdateImage(const Image& image);
+  // Load a Radiance .hdr file as linear RGB16F (bottom row first, like UpdateImage).
+  void LoadHDR(const std::string& filename);
   // Allocate space for the texture without storing the data
   void Reserve(GLint internal_format,
                size_t width,

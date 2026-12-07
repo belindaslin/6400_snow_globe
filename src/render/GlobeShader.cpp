@@ -1,14 +1,16 @@
 #include "render/GlobeShader.hpp"
 
+#include <string>
+
 #include "gloo/SceneNode.hpp"
 #include "gloo/components/CameraComponent.hpp"
 #include "gloo/components/RenderingComponent.hpp"
 
 namespace GLOO {
-GlobeShader::GlobeShader(const std::string& name, bool post_process)
+GlobeShader::GlobeShader(const std::string& name, int post_stage)
     : ShaderProgram({{GL_VERTEX_SHADER, "../../../src/render/glsl/" + name + ".vert"},
                      {GL_FRAGMENT_SHADER, "../../../src/render/glsl/" + name + ".frag"}}),
-      post_process_(post_process) {}
+      post_stage_(post_stage) {}
 
 void GlobeShader::SetTargetNode(const SceneNode& node, const glm::mat4& model) const {
   auto& va = node.GetComponentPtr<RenderingComponent>()->GetVertexObjectPtr()->GetVertexArray();
@@ -34,6 +36,21 @@ void GlobeShader::SetCamera(const CameraComponent& camera) const {
     env_map->BindToUnit(2);
     SetUniform("env_map", 2);
   }
+  const GlobeLighting& L = *lighting;
+  SetUniform("key_dir", glm::normalize(L.key_dir));
+  SetUniform("key_color", L.key_color);
+  SetUniform("ambient_color", L.ambient);
+  SetUniform("num_points", L.num_points);
+  for (int i = 0; i < L.num_points; ++i) {
+    SetUniform("point_pos[" + std::to_string(i) + "]", L.point_pos[i]);
+    SetUniform("point_color[" + std::to_string(i) + "]", L.point_color[i]);
+  }
+  SetUniform("point_atten", L.point_atten);
+  SetUniform("exposure", L.exposure);
+  SetUniform("bloom", L.bloom);
+  SetUniform("flow", L.flow);
+  SetUniform("time", L.time);
+  SetUniform("water", int(L.water));
 }
 
 // Units 4-5: the Phong shader's samplers use 0-3, and must never see the offscreen target's own
@@ -44,4 +61,5 @@ void GlobeShader::SetSceneTextures(const Texture& color, const Texture& depth) c
   depth.BindToUnit(5);
   SetUniform("scene_depth", 5);
 }
+
 }  // namespace GLOO

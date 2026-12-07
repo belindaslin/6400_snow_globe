@@ -14,6 +14,7 @@
 namespace GLOO {
 class Scene;
 class Application;
+class CameraComponent;
 class Renderer {
  public:
   Renderer(Application& application);
@@ -39,11 +40,14 @@ class Renderer {
   std::unique_ptr<PlainTextureShader> plain_texture_shader_;
   std::unique_ptr<Framebuffer> shadow_fb_;
   std::unique_ptr<ShadowShader> shadow_shader_;
-  // Offscreen scene (color + depth), resized with the window; post-process shaders sample it.
-  void ResizeSceneTarget(glm::ivec2 size) const;
-  mutable glm::ivec2 scene_size_{0};
-  mutable std::unique_ptr<Texture> scene_color_, scene_depth_;
-  mutable std::unique_ptr<Framebuffer> scene_fb_;
+  // Offscreen HDR scene (color + depth), supersampled relative to the window. The glass reads it
+  // and writes the post target, which the composite pass tonemaps into the window.
+  void ResizeSceneTarget(glm::ivec2 window_size) const;
+  void RenderPostStage(const RenderingInfo& info, const CameraComponent& camera, int stage,
+                       const Texture& color) const;
+  mutable glm::ivec2 scene_size_{0}, window_size_{0};
+  mutable std::unique_ptr<Texture> scene_color_, scene_depth_, post_color_;
+  mutable std::unique_ptr<Framebuffer> scene_fb_, post_fb_;
   Application& application_;
 };
 }  // namespace GLOO

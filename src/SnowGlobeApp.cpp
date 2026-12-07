@@ -115,9 +115,10 @@ void SnowGlobeApp::SetupScene() {
   place("lantern", glm::scale(glm::translate(I, {0.0f, y0, 0.3f}), glm::vec3(0.13f)));
 
   // Environment (Poly Haven "Blaubeuren Church Square", CC0: a snowy old-town square at night): drawn as the background and
-  // reflected/refracted by the glass. stb converts the HDR to 8-bit on load.
+  // reflected/refracted by the glass.
+  // Loaded as linear floats, so the street lights stay bright enough to bloom and to glint in glitter.
   auto env = std::make_shared<Texture>();
-  env->UpdateImage(*Image::LoadPNG(GetAssetDir() + "env/blaubeuren_church_square_2k.hdr", false));
+  env->LoadHDR(GetAssetDir() + "env/blaubeuren_church_square_2k.hdr");
   auto sky_shader = std::make_shared<GlobeShader>("sky");
   sky_shader->env_map = env;
   auto sky = make_unique<SceneNode>();
@@ -125,17 +126,26 @@ void SnowGlobeApp::SetupScene() {
   sky->CreateComponent<RenderingComponent>(std::shared_ptr<VertexObject>(PrimitiveFactory::CreateQuad()));
   root.AddChild(std::move(sky));
 
-  // Snow, then the glass, which refracts the rendered interior in a post-process.
+  // Snow, then the glass, which refracts the rendered interior in a post-process, and the final
+  // composite (bloom and tonemapping).
   auto globe = make_unique<GlobeNode>(grid_n_, flakes_, glitter_);
   globe->camera = camera_ptr;
   globe_ = globe.get();
   root.AddChild(std::move(globe));
+  lighting_ = std::make_shared<GlobeLighting>();   // exposure and bloom, shared by glass and composite
   auto glass = make_unique<SceneNode>();
-  glass_ = std::make_shared<GlobeShader>("glass", true);
+  glass_ = std::make_shared<GlobeShader>("glass", 1);
   glass_->env_map = env;
+  glass_->lighting = lighting_;
   glass->CreateComponent<ShadingComponent>(glass_);
   glass->CreateComponent<RenderingComponent>(ToVertexObject(geom::sphere(1.f, 48, 96)));
   root.AddChild(std::move(glass));
+  auto composite_shader = std::make_shared<GlobeShader>("composite", 2);
+  composite_shader->lighting = lighting_;
+  auto composite = make_unique<SceneNode>();
+  composite->CreateComponent<ShadingComponent>(composite_shader);
+  composite->CreateComponent<RenderingComponent>(std::shared_ptr<VertexObject>(PrimitiveFactory::CreateQuad()));
+  root.AddChild(std::move(composite));
 }
 
 void SnowGlobeApp::DrawGUI() {
@@ -166,6 +176,8 @@ void SnowGlobeApp::DrawGUI() {
   ImGui::RadioButton("refraction", &glass_->glass_mode, 1);
   ImGui::SameLine();
   ImGui::RadioButton("+ Fresnel", &glass_->glass_mode, 2);
+  ImGui::SliderFloat("exposure", &lighting_->exposure, 0.3f, 3.f);
+  ImGui::SliderFloat("bloom", &lighting_->bloom, 0.f, 2.f);
   ImGui::End();
 }
 }  // namespace GLOO

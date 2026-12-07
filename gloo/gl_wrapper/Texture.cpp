@@ -3,6 +3,9 @@
 #include "gloo/utils.hpp"
 #include "BindGuard.hpp"
 
+#include <stdexcept>
+#include "stb_image.h"
+
 namespace GLOO {
 Texture::Texture() {
   Initialize(GetDefaultConfig());
@@ -70,6 +73,18 @@ void Texture::UpdateImage(const Image& image) {
   GL_CHECK(glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, (GLsizei)image.GetWidth(),
                         (GLsizei)image.GetHeight(), 0, GL_RGB, GL_UNSIGNED_BYTE,
                         buffer.data()));
+}
+
+void Texture::LoadHDR(const std::string& filename) {
+  int w, h, n;
+  stbi_set_flip_vertically_on_load(1);
+  float* data = stbi_loadf(filename.c_str(), &w, &h, &n, 3);
+  stbi_set_flip_vertically_on_load(0);
+  if (data == nullptr) throw std::runtime_error("Cannot load " + filename + "!");
+  BindToUnit(0);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  GL_CHECK(glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16F, w, h, 0, GL_RGB, GL_FLOAT, data));
+  stbi_image_free(data);
 }
 
 void Texture::Reserve(GLint internal_format,

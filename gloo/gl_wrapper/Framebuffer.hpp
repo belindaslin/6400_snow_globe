@@ -21,6 +21,9 @@ class Framebuffer : public IBindable {
   void Bind() const override;
   void Unbind() const override;
   void AssociateTexture(const Texture& texture, GLenum attachment);
+  GLuint GetHandle() const {
+    return handle_;
+  }
 
  private:
   GLuint handle_{GLuint(-1)};

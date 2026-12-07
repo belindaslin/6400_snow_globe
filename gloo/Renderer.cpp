@@ -1,4 +1,5 @@
 
+#include <algorithm>
 #include <cassert>
 #include <iostream>
 #include <glad/glad.h>
@@ -18,6 +19,10 @@ const size_t kShadowWidth = 4096;
 const size_t kShadowHeight = 4096;
 const glm::mat4 kLightProjection =
     glm::ortho(-1.6f, 1.6f, -1.6f, 1.6f, 0.5f, 8.0f);  // fits the globe
+// The scene renders at this multiple of the window size. The glass magnifies the interior, so
+// extra samples keep snow and glitter crisp after refraction (capped for large windows).
+const float kSuperSample = 1.5f;
+const int kMaxSceneWidth = 3072;
 }  // namespace
 
 namespace GLOO {
@@ -52,23 +57,35 @@ void Renderer::SetRenderingOptions() const {
   GL_CHECK(glEnable(GL_PROGRAM_POINT_SIZE));
 }
 
-void Renderer::ResizeSceneTarget(glm::ivec2 size) const {
-  if (size == scene_size_) return;
+void Renderer::ResizeSceneTarget(glm::ivec2 window_size) const {
+  if (window_size == window_size_) return;
+  window_size_ = window_size;
+  float ss = std::max(1.f, std::min(kSuperSample, float(kMaxSceneWidth) / std::max(window_size.x, 1)));
+  glm::ivec2 size = glm::ivec2(glm::vec2(window_size) * ss);
   scene_size_ = size;
   TextureConfig clamp{{GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE}, {GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE}};
   scene_color_ = make_unique<Texture>(clamp);
-  scene_color_->Reserve(GL_RGB8, size.x, size.y, GL_RGB, GL_UNSIGNED_BYTE);
+  scene_color_->Reserve(GL_RGBA16F, size.x, size.y, GL_RGBA, GL_FLOAT);
   scene_depth_ = make_unique<Texture>(clamp);
   scene_depth_->Reserve(GL_DEPTH_COMPONENT24, size.x, size.y, GL_DEPTH_COMPONENT, GL_FLOAT);
   scene_fb_ = make_unique<Framebuffer>();
   scene_fb_->AssociateTexture(*scene_color_, GL_COLOR_ATTACHMENT0);
   scene_fb_->AssociateTexture(*scene_depth_, GL_DEPTH_ATTACHMENT);
+  // The post target is mipmapped: the composite reads its coarse levels as bloom.
+  TextureConfig mip = clamp;
+  mip[GL_TEXTURE_MIN_FILTER] = GL_LINEAR_MIPMAP_LINEAR;
+  post_color_ = make_unique<Texture>(mip);
+  post_color_->Reserve(GL_RGBA16F, size.x, size.y, GL_RGBA, GL_FLOAT);
+  GL_CHECK(glGenerateMipmap(GL_TEXTURE_2D));
+  post_fb_ = make_unique<Framebuffer>();
+  post_fb_->AssociateTexture(*post_color_, GL_COLOR_ATTACHMENT0);
 }
 
 void Renderer::Render(const Scene& scene) const {
   SetRenderingOptions();
   ResizeSceneTarget(application_.GetWindowSize());
-  scene_fb_->Bind();   // RenderScene draws offscreen, then resolves to the window
+  scene_fb_->Bind();   // RenderScene draws offscreen, then composites to the window
+  GL_CHECK(glViewport(0, 0, scene_size_.x, scene_size_.y));
   RenderScene(scene);
 }
 
@@ -89,8 +106,7 @@ void Renderer::RenderShadow(const RenderingInfo& rendering_info,
     pr.first->Render();
   }
 
-  glm::ivec2 window_size = application_.GetWindowSize();
-  GL_CHECK(glViewport(0, 0, window_size.x, window_size.y));
+  GL_CHECK(glViewport(0, 0, scene_size_.x, scene_size_.y));
 }
 
 void Renderer::RecursiveRetrieve(const SceneNode& node,
@@ -215,41 +231,53 @@ void Renderer::RenderScene(const Scene& scene) const {
     }
   }
 
-  // Transparent pass (snow, then glass): once, in scene order, over the lit scene.
+  // Transparent pass (background and snow): once, in scene order, over the lit scene.
   GL_CHECK(glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA));
   for (const auto& pr : rendering_info) {
     auto shading_ptr = pr.first->GetNodePtr()->GetComponentPtr<ShadingComponent>();
     if (shading_ptr == nullptr || !shading_ptr->GetShaderPtr()->IsTransparent()) continue;
     ShaderProgram* shader = shading_ptr->GetShaderPtr();
-    if (shader->IsPostProcess()) continue;
+    if (shader->PostStage() != 0) continue;
     BindGuard shader_bg(shader);
     shader->SetTargetNode(*pr.first->GetNodePtr(), pr.second);
     shader->SetCamera(*camera);
     pr.first->Render();
   }
 
-  // Resolve the offscreen scene to the window, then draw post-process nodes (the glass) on top;
-  // they sample the scene textures and do their own depth test against the scene depth.
-  GL_CHECK(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0));
+  // Copy the scene into the post target and draw the glass over it. The glass samples the scene
+  // textures and does its own depth test against the scene depth.
+  GL_CHECK(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, post_fb_->GetHandle()));
   GL_CHECK(glBlitFramebuffer(0, 0, scene_size_.x, scene_size_.y, 0, 0, scene_size_.x, scene_size_.y,
                              GL_COLOR_BUFFER_BIT, GL_NEAREST));
-  GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, 0));
+  post_fb_->Bind();
   GL_CHECK(glDisable(GL_DEPTH_TEST));
   GL_CHECK(glDisable(GL_BLEND));
-  for (const auto& pr : rendering_info) {
-    auto shading_ptr = pr.first->GetNodePtr()->GetComponentPtr<ShadingComponent>();
-    if (shading_ptr == nullptr || !shading_ptr->GetShaderPtr()->IsPostProcess()) continue;
-    ShaderProgram* shader = shading_ptr->GetShaderPtr();
-    BindGuard shader_bg(shader);
-    shader->SetTargetNode(*pr.first->GetNodePtr(), pr.second);
-    shader->SetCamera(*camera);
-    shader->SetSceneTextures(*scene_color_, *scene_depth_);
-    pr.first->Render();
-  }
+  RenderPostStage(rendering_info, *camera, 1, *scene_color_);
+
+  // Composite: bloom from the post target's mip chain, tonemap, and downsample into the window.
+  GL_CHECK(glBindFramebuffer(GL_FRAMEBUFFER, 0));
+  GL_CHECK(glViewport(0, 0, window_size_.x, window_size_.y));
+  post_color_->BindToUnit(4);
+  GL_CHECK(glGenerateMipmap(GL_TEXTURE_2D));
+  RenderPostStage(rendering_info, *camera, 2, *post_color_);
   GL_CHECK(glEnable(GL_DEPTH_TEST));
 
   // Re-enable writing to depth buffer.
   GL_CHECK(glDepthMask(GL_TRUE));
+}
+
+void Renderer::RenderPostStage(const RenderingInfo& info, const CameraComponent& camera, int stage,
+                               const Texture& color) const {
+  for (const auto& pr : info) {
+    auto shading_ptr = pr.first->GetNodePtr()->GetComponentPtr<ShadingComponent>();
+    if (shading_ptr == nullptr || shading_ptr->GetShaderPtr()->PostStage() != stage) continue;
+    ShaderProgram* shader = shading_ptr->GetShaderPtr();
+    BindGuard shader_bg(shader);
+    shader->SetTargetNode(*pr.first->GetNodePtr(), pr.second);
+    shader->SetCamera(camera);
+    shader->SetSceneTextures(color, *scene_depth_);
+    pr.first->Render();
+  }
 }
 
 void Renderer::RenderTexturedQuad(const Texture& texture, bool is_depth) const {

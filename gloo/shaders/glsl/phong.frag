@@ -73,16 +73,16 @@ void main() {
 
 vec3 GetAmbientColor() {
     if (ambient_enabled) {
-        return texture(ambient_tex, tex_coord).rgb;
+        return pow(texture(ambient_tex, tex_coord).rgb, vec3(2.2));
     }
-    return material.ambient;
+    return pow(material.ambient, vec3(2.2));
 }
 
 vec3 GetDiffuseColor() {
     if (diffuse_enabled) {
-        return texture(diffuse_tex, tex_coord).rgb;
+        return pow(texture(diffuse_tex, tex_coord).rgb, vec3(2.2));
     }
-    return material.diffuse;
+    return pow(material.diffuse, vec3(2.2));
 }
 
 vec3 GetSpecularColor() {
