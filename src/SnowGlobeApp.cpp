@@ -59,6 +59,14 @@ void SnowGlobeApp::SetupScene() {
   root.AddChild(std::move(sun_node));
 
   const float y0 = world::kGroundY;
+  auto glow_pos = make_unique<PositionArray>();
+  auto glow_col = make_unique<ColorArray>();
+  auto glow_par = make_unique<NormalArray>();   // (size, brightness, twinkle depth)
+  auto glow = [&](glm::vec3 p, glm::vec3 c, float size, float bright, float twinkle, float phase) {
+    glow_pos->push_back(p);
+    glow_col->push_back(glm::vec4(c, phase));
+    glow_par->push_back({size, bright, twinkle});
+  };
   auto warm_light = [&](glm::vec3 p, float power) {
     const glm::vec3 warm(1.f, 0.6f, 0.26f);
     auto light = std::make_shared<PointLight>();
@@ -72,6 +80,7 @@ void SnowGlobeApp::SetupScene() {
     root.AddChild(std::move(node));
     L.point_pos[L.num_points] = p;
     L.point_color[L.num_points++] = warm * power;
+    glow(p, glm::vec3(1.f, 0.72f, 0.4f), 2.2f, 8.f, 0.08f, 0.1f * L.num_points);
   };
   warm_light({0.f, y0 + 0.2f, 0.3f}, 1.6f);   // the lantern's lamp
   // A porch lamp over each cabin's door (local +z, scaled module units).
@@ -81,6 +90,20 @@ void SnowGlobeApp::SetupScene() {
     warm_light({c.x + z * std::sin(a), y0 + 0.85f * world::kCabinScale, c.z + z * std::cos(a)}, 0.7f);
   }
   num_warm_points_ = L.num_points;
+  // Fairy lights spiralling up each tree: mostly warm white, with some red, green and blue.
+  unsigned rng = 7;
+  auto rnd = [&]() { rng = rng * 1664525u + 1013904223u; return (rng >> 8) / 16777216.f; };
+  for (auto& t : world::trees()) {
+    float s = world::kTreeScale * t.s;
+    for (int k = 0; k < 9; ++k) {
+      float h = 0.45f + 1.3f * (k + 0.5f) / 9.f, r = 1.05f * 0.59f * (1.92f - h) / 1.52f, ang = 2.4f * k + t.rotY;
+      float pick = rnd();
+      glm::vec3 col = pick < 0.7f ? glm::vec3(1.f, 0.75f, 0.38f)
+                    : pick < 0.8f ? glm::vec3(1.f, 0.12f, 0.08f)
+                    : pick < 0.9f ? glm::vec3(0.15f, 1.f, 0.25f) : glm::vec3(0.25f, 0.4f, 1.f);
+      glow({t.x + s * r * std::cos(ang), y0 + s * h, t.z + s * r * std::sin(ang)}, col, 0.6f, 5.f, 0.7f, rnd());
+    }
+  }
 
   auto phong = std::make_shared<PhongShader>();
   auto add = [&](std::shared_ptr<VertexObject> mesh, const glm::mat4& M, glm::vec3 color) {
@@ -157,12 +180,25 @@ void SnowGlobeApp::SetupScene() {
   sky->CreateComponent<RenderingComponent>(std::shared_ptr<VertexObject>(PrimitiveFactory::CreateQuad()));
   root.AddChild(std::move(sky));
 
-  // Snow, then the glass, which refracts the rendered interior in a post-process, and the final
-  // composite (bloom and tonemapping).
+  // Snow and glitter, the glowing lamps, then the glass, which refracts the rendered interior in a
+  // post-process, and the final composite (bloom and tonemapping).
   auto globe = make_unique<GlobeNode>(grid_n_, flakes_, glitter_);
   globe->camera = camera_ptr;
+  globe->snow_shader->lighting = lighting_;
+  globe->snow_shader->env_map = env;
   globe_ = globe.get();
   root.AddChild(std::move(globe));
+  auto glow_vo = std::make_shared<VertexObject>();
+  glow_vo->UpdatePositions(std::move(glow_pos));
+  glow_vo->UpdateColors(std::move(glow_col));
+  glow_vo->UpdateNormals(std::move(glow_par));
+  auto glow_shader = std::make_shared<GlobeShader>("glow");
+  glow_shader->lighting = lighting_;
+  auto glow_node = make_unique<SceneNode>();
+  glow_node->CreateComponent<ShadingComponent>(glow_shader);
+  glow_node->CreateComponent<RenderingComponent>(glow_vo).SetDrawMode(DrawMode::Points);
+  warm_nodes_.push_back(glow_node.get());
+  root.AddChild(std::move(glow_node));
   auto glass = make_unique<SceneNode>();
   glass_ = std::make_shared<GlobeShader>("glass", 1);
   glass_->env_map = env;

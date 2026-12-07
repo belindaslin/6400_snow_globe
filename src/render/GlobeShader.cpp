@@ -62,4 +62,10 @@ void GlobeShader::SetSceneTextures(const Texture& color, const Texture& depth) c
   SetUniform("scene_depth", 5);
 }
 
+// Unit 6, so the particles can be shadowed by the village.
+void GlobeShader::SetShadowMapping(const Texture& shadow, const glm::mat4& world_to_light) const {
+  shadow.BindToUnit(6);
+  SetUniform("shadow_tex", 6);
+  SetUniform("world_to_light_ndc_matrix", world_to_light);
+}
 }  // namespace GLOO

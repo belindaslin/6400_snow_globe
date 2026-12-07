@@ -48,6 +48,8 @@ class Renderer {
   mutable glm::ivec2 scene_size_{0}, window_size_{0};
   mutable std::unique_ptr<Texture> scene_color_, scene_depth_, post_color_;
   mutable std::unique_ptr<Framebuffer> scene_fb_, post_fb_;
+  mutable glm::mat4 shadow_world_to_light_{1.f};
+  mutable bool has_shadow_ = false;
   Application& application_;
 };
 }  // namespace GLOO

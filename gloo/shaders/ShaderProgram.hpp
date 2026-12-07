@@ -46,6 +46,7 @@ class ShaderProgram : public IBindable {
   }
   virtual void SetLightSource(const LightComponent& light) const {
   }
+  // The shadow map of the shadow-casting light, also handed to transparent shaders.
   virtual void SetShadowMapping(
       const Texture& shadow_texture,
       const glm::mat4& world_to_light_NDC_matrix) const {

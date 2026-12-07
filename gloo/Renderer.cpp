@@ -148,6 +148,7 @@ void Renderer::RenderScene(const Scene& scene) const {
   }
 
   CameraComponent* camera = scene.GetActiveCameraPtr();
+  has_shadow_ = false;
 
   {
     // Here we first do a depth pass (note that this has nothing to do with the
@@ -195,6 +196,8 @@ void Renderer::RenderScene(const Scene& scene) const {
         glm::inverse(light.GetNodePtr()->GetTransform().GetLocalToWorldMatrix());
     if (light.CanCastShadow()) {
       RenderShadow(rendering_info, world_to_light);
+      shadow_world_to_light_ = world_to_light;
+      has_shadow_ = true;
       scene_fb_->Bind();   // the shadow pass unbound our offscreen target
     }
 
@@ -231,8 +234,9 @@ void Renderer::RenderScene(const Scene& scene) const {
     }
   }
 
-  // Transparent pass (background and snow): once, in scene order, over the lit scene.
-  GL_CHECK(glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA));
+  // Transparent pass (background, particles, glow sprites): once, in scene order, over the lit
+  // scene, with premultiplied alpha so sparkles can add light without covering anything.
+  GL_CHECK(glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA));
   for (const auto& pr : rendering_info) {
     auto shading_ptr = pr.first->GetNodePtr()->GetComponentPtr<ShadingComponent>();
     if (shading_ptr == nullptr || !shading_ptr->GetShaderPtr()->IsTransparent()) continue;
@@ -241,6 +245,7 @@ void Renderer::RenderScene(const Scene& scene) const {
     BindGuard shader_bg(shader);
     shader->SetTargetNode(*pr.first->GetNodePtr(), pr.second);
     shader->SetCamera(*camera);
+    if (has_shadow_) shader->SetShadowMapping(*shadow_depth_tex_, shadow_world_to_light_);
     pr.first->Render();
   }
 
