@@ -96,8 +96,8 @@ void PhongShader::SetTargetNode(const SceneNode& node,
 void PhongShader::SetCamera(const CameraComponent& camera) const {
   SetUniform("view_matrix", camera.GetViewMatrix());
   SetUniform("projection_matrix", camera.GetProjectionMatrix());
-  SetUniform("camera_position",
-             camera.GetNodePtr()->GetTransform().GetWorldPosition());
+  // The eye is the view matrix's origin (an arcball node's own position is only its pan).
+  SetUniform("camera_position", glm::vec3(glm::inverse(camera.GetViewMatrix())[3]));
 }
 
 void PhongShader::SetLightSource(const LightComponent& component) const {
