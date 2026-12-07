@@ -98,15 +98,24 @@ void Fluid3D::solvePressureCG() {
     for (int c = 0; c < n3; ++c) if (!solid[c]) { mean += -H * H * div[c]; ++fluidCells; }
     mean /= std::max(fluidCells, 1);
     std::vector<float>& r = cgR; std::vector<float>& z = cgZ; std::vector<float>& s = cgS;
+    // Constants are in A's null space, so the warm start's mean can drift unchecked (and then swamps the
+    // tiny residual of a nearly still fluid). Pin it to zero.
+    double pm = 0;
+    for (int c = 0; c < n3; ++c) if (!solid[c]) pm += p[c];
+    pm /= std::max(fluidCells, 1);
+    for (int c = 0; c < n3; ++c) if (!solid[c]) p[c] -= float(pm);
     applyA(p, z);
-    float bmax = 0.f, rmax = 0.f;
+    float bmax = 0.f, rmax = 0.f, pmax = 0.f;
+    for (int c = 0; c < n3; ++c) pmax = std::max(pmax, std::fabs(p[c]));
     for (int c = 0; c < n3; ++c) {
         float b = solid[c] ? 0.f : float(-H * H * div[c] - mean);
         r[c] = solid[c] ? 0.f : b - z[c];
         bmax = std::max(bmax, std::fabs(b)); rmax = std::max(rmax, std::fabs(r[c]));
     }
     lastIters = 0;
-    const float stop = std::max(cgTolerance * bmax, 1e-12f);   // the floor avoids 0/0 when the water is still
+    // Floors: 1e-12 avoids 0/0 when the water is still; ~6*eps*max|p| is the float round-off in A*p, below which
+    // the residual cannot shrink (without it a warm-started p much larger than b makes CG chase noise and blow up).
+    const float stop = std::max({cgTolerance * bmax, 1e-12f, 8e-7f * pmax});
     if (rmax <= stop) return;
     applyPreconditioner(r, z);
     s = z;
@@ -182,6 +191,32 @@ void Fluid3D::addAcceleration(float dt, Vec3 a, Vec3 al) {
         if (vOpen(i, j, k)) v[vidx(i, j, k)] += dt * fy((i + .5f) * H, j * H, (k + .5f) * H);
     for (int k = 0; k <= N; ++k) for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i)
         if (wOpen(i, j, k)) w[widx(i, j, k)] += dt * fz((i + .5f) * H, (j + .5f) * H, k * H);
+}
+
+// Implicit diffusion, one velocity component at a time. For each open face:
+//   (1 + 6a) f = f0 + a * sum(neighbour faces),  a = nu*dt/h^2,
+// where neighbours that are closed faces contribute 0 (no-slip). Gauss-Seidel sweeps.
+void Fluid3D::diffuse(float dt) {
+    if (viscosity <= 0.f || diffuseIters <= 0) return;
+    const float a = viscosity * dt / (H * H);
+    auto run = [&](std::vector<float>& f, int nx, int ny, int nz, auto open) {
+        std::vector<float> f0 = f;
+        auto idx = [&](int i, int j, int k) { return (k * ny + j) * nx + i; };
+        auto nb = [&](int i, int j, int k) {
+            if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) return 0.f;
+            return open(i, j, k) ? f[idx(i, j, k)] : 0.f;
+        };
+        for (int it = 0; it < diffuseIters; ++it)
+            for (int k = 0; k < nz; ++k) for (int j = 0; j < ny; ++j) for (int i = 0; i < nx; ++i) {
+                if (!open(i, j, k)) continue;
+                float s = nb(i - 1, j, k) + nb(i + 1, j, k) + nb(i, j - 1, k) + nb(i, j + 1, k) +
+                          nb(i, j, k - 1) + nb(i, j, k + 1);
+                f[idx(i, j, k)] = (f0[idx(i, j, k)] + a * s) / (1.f + 6.f * a);
+            }
+    };
+    run(u, N + 1, N, N, [&](int i, int j, int k) { return uOpen(i, j, k); });
+    run(v, N, N + 1, N, [&](int i, int j, int k) { return vOpen(i, j, k); });
+    run(w, N, N, N + 1, [&](int i, int j, int k) { return wOpen(i, j, k); });
 }
 
 // Semi-Lagrangian advection with an RK2 (midpoint) backtrace.
@@ -322,6 +357,7 @@ void Fluid3D::addVorticityConfinement(float dt, float eps) {
 void Fluid3D::step(float dt, Vec3 accel, Vec3 alpha) {
     addAcceleration(dt, accel, alpha);
     addVorticityConfinement(dt, vorticityEps);
+    diffuse(dt);
     advect(dt);
     project();
     if (trackVorticity) computeVorticity();

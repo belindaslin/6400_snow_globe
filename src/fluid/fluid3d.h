@@ -27,6 +27,9 @@ public:
 
     // Individual stages (public so they can be tested / timed separately).
     void addAcceleration(float dt, Vec3 a, Vec3 alpha = {0, 0, 0});
+    // Implicit viscosity (Stam): solve (I - nu*dt*Laplacian) u_new = u by Gauss-Seidel, per velocity
+    // component. Unconditionally stable. Closed faces (glass, base, village) act as u = 0 (no-slip).
+    void diffuse(float dt);
     void advect(float dt);
     void project();
     // Fedkiw et al.: f = eps * h * (N x omega), N = grad|omega| / |grad|omega||.
@@ -52,6 +55,8 @@ public:
     int jacobiIters = 40;
     float vorticityEps = 0.f;   // 0 = off
     float vorticityThreshold = 1.f;  // |omega| (1/s) below which confinement fades out, so residual swirl can die
+    float viscosity = 0.0002f;   // kinematic viscosity nu (domain units^2/s); 0 = no diffusion step
+    int diffuseIters = 20;      // Gauss-Seidel sweeps per step
     float damping = 0.6f;   // per-second velocity decay (viscosity stand-in) so the water settles
 
 private:
