@@ -38,7 +38,9 @@ Renderer::Renderer(Application& application) : application_(application) {
 }
 
 void Renderer::SetRenderingOptions() const {
-  GL_CHECK(glClearColor(0.07f, 0.09f, 0.16f, 1.0f));
+  // Black: the light passes add onto the cleared color, so anything else tints every object.
+  // The environment background fills the empty pixels afterwards.
+  GL_CHECK(glClearColor(0.0f, 0.0f, 0.0f, 1.0f));
 
   // Enable depth test.
   GL_CHECK(glEnable(GL_DEPTH_TEST));
@@ -95,10 +97,11 @@ void Renderer::RecursiveRetrieve(const SceneNode& node,
                                  RenderingInfo& info,
                                  const glm::mat4& model_matrix) {
   // model_matrix is parent to world transformation.
+  if (!node.IsActive()) return;   // hidden subtrees (e.g. the camera's debug axes)
   glm::mat4 new_matrix =
       model_matrix * node.GetTransform().GetLocalToParentMatrix();
   auto robj_ptr = node.GetComponentPtr<RenderingComponent>();
-  if (robj_ptr != nullptr && node.IsActive())
+  if (robj_ptr != nullptr)
     info.emplace_back(robj_ptr, new_matrix);
 
   size_t child_count = node.GetChildrenCount();

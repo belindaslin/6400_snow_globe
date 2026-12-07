@@ -118,7 +118,8 @@ vec3 CalcPointLight(vec3 normal, vec3 view_dir) {
     vec3 diffuse_color = diffuse_intensity * light.diffuse * GetDiffuseColor();
 
     vec3 reflect_dir = reflect(-light_dir, normal);
-    float specular_intensity = pow(
+    // Matte when the material has no shininess (the Kenney models): pow(0, 0) is NaN.
+    float specular_intensity = material.shininess < 1.0 ? 0.0 : pow(
         max(dot(view_dir, reflect_dir), 0.0), material.shininess);
     vec3 specular_color = specular_intensity * 
         light.specular * GetSpecularColor();
@@ -138,7 +139,8 @@ vec3 CalcDirectionalLight(vec3 normal, vec3 view_dir) {
     vec3 diffuse_color = diffuse_intensity * light.diffuse * GetDiffuseColor();
 
     vec3 reflect_dir = reflect(-light_dir, normal);
-    float specular_intensity = pow(
+    // Matte when the material has no shininess (the Kenney models): pow(0, 0) is NaN.
+    float specular_intensity = material.shininess < 1.0 ? 0.0 : pow(
         max(dot(view_dir, reflect_dir), 0.0), material.shininess);
     vec3 specular_color = specular_intensity * 
         light.specular * GetSpecularColor();
