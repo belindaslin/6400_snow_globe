@@ -48,6 +48,7 @@ uniform sampler2D diffuse_tex;
 uniform sampler2D specular_tex;
 uniform sampler2D shadow_tex;
 uniform mat4 world_to_light_ndc_matrix;
+uniform float window_glow;   // > 0 only for the cabin-window models: emissive glass (see WindowShader)
 
 vec3 CalcAmbientLight();
 vec3 CalcPointLight(vec3 normal, vec3 view_dir);
@@ -69,6 +70,11 @@ void main() {
 
     if (directional_light.enabled) {
         frag_color += vec4(CalcDirectionalLight(normal, view_dir), 1.0);
+    }
+
+    // Lit windows: the glass swatch of the colormap (u ~ 0.72) glows warm, in HDR so it blooms.
+    if (window_glow > 0.0 && diffuse_enabled && tex_coord.x > 0.6) {
+        frag_color.rgb += window_glow * vec3(1.0, 0.58, 0.22);
     }
 }
 

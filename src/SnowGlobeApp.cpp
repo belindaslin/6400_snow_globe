@@ -19,6 +19,7 @@
 #include "gloo/debug/PrimitiveFactory.hpp"
 #include "gloo/shaders/PhongShader.hpp"
 #include "render/GlobeShader.hpp"
+#include "render/WindowShader.hpp"
 #include "render/mesh.h"
 #include "world.h"
 
@@ -114,6 +115,7 @@ void SnowGlobeApp::SetupScene() {
   }
 
   auto phong = std::make_shared<PhongShader>();
+  window_shader_ = std::make_shared<WindowShader>(2.5f);   // cabin windows: Phong + warm emissive glass
   auto add = [&](std::shared_ptr<VertexObject> mesh, const glm::mat4& M, glm::vec3 color) {
     auto node = make_unique<SceneNode>();
     node->GetTransform().SetMatrix4x4(M);
@@ -139,7 +141,9 @@ void SnowGlobeApp::SetupScene() {
     for (auto& g : it->second.second) {
       auto node = make_unique<SceneNode>();
       node->GetTransform().SetMatrix4x4(M);
-      node->CreateComponent<ShadingComponent>(phong);
+      bool is_window = name.rfind("cabin-window", 0) == 0;
+      if (is_window) node->CreateComponent<ShadingComponent>(window_shader_);
+      else node->CreateComponent<ShadingComponent>(phong);
       node->CreateComponent<RenderingComponent>(it->second.first).SetDrawRange(g.start_face_index, g.num_indices);
       node->CreateComponent<MaterialComponent>(g.material);
       village_->AddChild(std::move(node));
@@ -266,6 +270,7 @@ void SnowGlobeApp::DrawGUI() {
     for (auto* n : warm_nodes_) n->SetActive(warm);
     lighting_->num_points = warm ? num_warm_points_ : 0;
   }
+  ImGui::SliderFloat("window glow", &window_shader_->glow_, 0.f, 6.f);
   ImGui::SliderFloat("exposure", &lighting_->exposure, 0.3f, 3.f);
   ImGui::SliderFloat("bloom", &lighting_->bloom, 0.f, 2.f);
   ImGui::End();

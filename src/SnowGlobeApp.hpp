@@ -7,6 +7,7 @@
 namespace GLOO {
 class GlobeNode;
 class GlobeShader;
+class WindowShader;
 struct GlobeLighting;
 class SceneNode;
 // Snow globe scene on the gloo framework: camera, lights, base, village, and the simulated globe.
@@ -23,6 +24,7 @@ class SnowGlobeApp : public Application {
   int grid_n_, flakes_, glitter_;
   GlobeNode* globe_ = nullptr;
   std::shared_ptr<GlobeShader> glass_;
+  std::shared_ptr<WindowShader> window_shader_;
   std::shared_ptr<GlobeLighting> lighting_;
   SceneNode* village_ = nullptr;         // parent of everything that turns with the village
   std::vector<glm::vec3> point_local_;   // lamp positions in the village's frame
