@@ -25,6 +25,7 @@ void main() {
   for (int i = 0; i < 5; ++i) b += w[i] * max(Blur(uv, 2.0 + float(i)) - 0.9, 0.0);
   c = max(c, 0.0);
   c += bloom * b * vec3(1.0, 0.9, 0.75);
+  c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.15), 0.0);   // a little more saturation
   c *= 1.0 - 0.22 * dot(ndc, ndc);                 // vignette
   c = ACES(c * exposure);
   frag_color = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);

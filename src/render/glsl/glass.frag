@@ -43,13 +43,15 @@ void main() {
 
   // Moving water bends light a little where it swirls: a faint shimmer that fades as it settles.
   vec3 p = world_position;
-  vec3 wobble = water == 1 ? flow * 0.02 * vec3(sin(p.y * 23.0 + time * 3.1) + sin(p.z * 17.0 - time * 2.3),
+  vec3 wobble = water == 1 ? flow * 0.003 * vec3(sin(p.y * 23.0 + time * 3.1) + sin(p.z * 17.0 - time * 2.3),
                                                 cos(p.x * 19.0 - time * 2.7) + sin(p.z * 29.0 + time * 1.9), 0.0) : vec3(0.0);
-  // Dispersion: red bends least, blue most, so the rim shows faint color fringes.
+  // Dispersion: red bends least, blue most (water's indices at 650 and 450 nm). The mid-plane
+  // approximation exaggerates the split away from the rim, so it fades out toward the center.
   vec2 uvg = Refracted(I, N, 1.333, wobble);
   if (water == 1) {
-    color = vec3(texture(scene_color, Refracted(I, N, 1.329, wobble)).r, texture(scene_color, uvg).g,
-                 texture(scene_color, Refracted(I, N, 1.341, wobble)).b);
+    float spread = 3.0 * smoothstep(0.75, 0.15, -dot(I, N));
+    vec2 uvr = mix(uvg, Refracted(I, N, 1.331, wobble), spread), uvb = mix(uvg, Refracted(I, N, 1.337, wobble), spread);
+    color = vec3(texture(scene_color, uvr).r, texture(scene_color, uvg).g, texture(scene_color, uvb).b);
   } else {
     color = texture(scene_color, uvg).rgb;
   }
@@ -62,8 +64,10 @@ void main() {
     vec4 q = inverse(projection_matrix * view_matrix) * vec4(vec3(uvg, texture(scene_depth, uvg).r) * 2.0 - 1.0, 1.0);
     vec3 Q = q.xyz / q.w;
     if (length(Q) < 1.0) d = min(d, length(Q - world_position));
+    d = clamp(d, 0.0, 2.0);   // the sphere's diameter (guards against stray depth values)
     // Beer-Lambert absorption (water swallows a little red) and light scattered toward the eye by
-    // the fine particles suspended in it, mostly from the warm lamps (forward-peaked phase).
+    // the fine particles suspended in it, mostly from the warm lamps. The lamps' own halos come from
+    // bloom, so this is a broad glow (soft falloff, weak forward peak).
     color *= exp(-vec3(0.16, 0.06, 0.05) * d);
     vec3 S = ambient_color * 0.25 / (4.0 * PI) + key_color * 0.15 * HG(dot(T, -key_dir), 0.5);
     for (int k = 0; k < 4; ++k) {
@@ -71,12 +75,11 @@ void main() {
       for (int i = 0; i < num_points; ++i) {
         vec3 L = point_pos[i] - x;
         float r = length(L);
-        float att = 1.0 / (point_atten.x + point_atten.y * r + point_atten.z * r * r);
-        S += 0.25 * point_color[i] * att * HG(dot(T, L / r), 0.6);
+        S += 0.25 * point_color[i] / (1.0 + 8.0 * r * r) * HG(dot(T, L / r), 0.2);
       }
     }
     float haze = 1.0 - exp(-0.35 * d);
-    color = color * (1.0 - 0.5 * haze) + haze * S * 4.0;
+    color = color * (1.0 - 0.4 * haze) + haze * S * 1.5;
     // Near the silhouette the light inside reflects off the glass (total internal reflection), so
     // the edge of a water-filled globe looks like a dark, mirrored ring.
     float rim = smoothstep(0.38, 0.05, cos_i);
@@ -91,5 +94,5 @@ void main() {
     color = mix(color, Env(R), fresnel);
     color += key_color * 6.0 * pow(max(dot(R, -key_dir), 0.0), 400.0);   // key light glint
   }
-  frag_color = vec4(color, 1.0);
+  frag_color = vec4(clamp(color, 0.0, 1000.0), 1.0);
 }

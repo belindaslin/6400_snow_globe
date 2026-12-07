@@ -38,7 +38,7 @@ void main() {
     vec3 Nv = vec3(pc.x, -pc.y, sqrt(max(1.0 - min(r * r, 1.0), 0.0)));
     vec3 N = normalize(transpose(mat3(view_matrix)) * Nv);
     vec3 V = normalize(camera_position - world_pos);
-    vec3 e = ambient_color * 1.4 + key_color * lit * (Wrap(N, -key_dir) + 0.35 * pow(max(dot(-V, -key_dir), 0.0), 4.0));
+    vec3 e = ambient_color * 2.2 + key_color * lit * (Wrap(N, -key_dir) + 0.35 * pow(max(dot(-V, -key_dir), 0.0), 4.0));
     for (int i = 0; i < num_points; ++i) {
       vec3 Lv = point_pos[i] - world_pos;
       float d = length(Lv);

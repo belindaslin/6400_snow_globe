@@ -38,13 +38,13 @@ void SnowGlobeApp::SetupScene() {
   root.AddChild(std::move(camera));
 
   // Lights for a winter night: a cool blue ambient fill, a warm shadow-casting key light from the
-  // upper front-right, and warm point lights at the lantern and over the cabin doors. The same
+  // upper back-right (side-lit from the default view, so its shadows fall toward the camera), and warm point lights at the lantern and over the cabin doors. The same
   // values light the particles and the water (GlobeLighting).
   lighting_ = std::make_shared<GlobeLighting>();
   GlobeLighting& L = *lighting_;
   L.ambient = {0.09f, 0.12f, 0.22f};
-  L.key_dir = -glm::normalize(glm::vec3(0.5f, 1.f, 0.6f));
-  L.key_color = glm::vec3(1.f, 0.72f, 0.40f) * 1.5f;
+  L.key_dir = -glm::normalize(glm::vec3(0.75f, 1.f, -0.7f));
+  L.key_color = glm::vec3(1.f, 0.72f, 0.40f) * 1.15f;
   L.point_atten = {1.f, 0.f, 30.f};
   auto ambient = std::make_shared<AmbientLight>();
   ambient->SetAmbientColor(L.ambient);
@@ -140,7 +140,7 @@ void SnowGlobeApp::SetupScene() {
 
   // Wooden base and snowy ground disk.
   const glm::mat4 I(1.f);
-  add(ToVertexObject(geom::cylinder(0.95f, -1.25f, world::kBaseTop, 64)), I, {0.42f, 0.2f, 0.09f});
+  add(ToVertexObject(geom::cylinder(0.95f, -1.25f, world::kBaseTop, 64)), I, {0.3f, 0.19f, 0.12f});
   add(ToVertexObject(geom::cylinder(world::kGroundRadius, world::kBaseTop, world::kGroundTop, 64)), I, {0.92f, 0.94f, 0.98f});
 
   // Cabins: a doorway in front, window walls on the sides, a plain back wall, corner posts, and a

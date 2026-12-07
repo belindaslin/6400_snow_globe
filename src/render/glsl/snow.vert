@@ -61,6 +61,7 @@ void main() {
       spec += point_color[i] * att * pow(max(dot(N, normalize(Lv / d + V)), 0.0), 300.0);
     }
     spec *= 40.0;
+    spec *= 12.0 / max(12.0, max(spec.r, max(spec.g, spec.b)));   // a flake right at a lamp still flashes, but bounded
     glitter_color = c + spec * mix(vec3(1.0), base, 0.35);
     glint = clamp(dot(spec, vec3(0.3, 0.5, 0.2)) / 6.0, 0.0, 1.0);
     size = 0.8 * (1.0 + 1.6 * glint);   // a flashing flake throws a larger star
