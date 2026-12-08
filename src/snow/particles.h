@@ -27,8 +27,8 @@ public:
     int count() const { return int(pos.size()); }
     int restingCount() const;
     void restingSnowWorld(std::vector<glm::vec3>& out) const;   // world positions of resting snow flakes (not glitter)
-    // The village turned by dTheta (radians, about the vertical axis): flakes resting on roofs and
-    // trees ride along, and every resting flake is re-seated on whatever surface is now under it.
+    // The village and its ground turned by dTheta (radians, about the vertical axis): every resting
+    // flake rides along and is re-seated on the surface under it.
     void carryResting(float dTheta);
     void worldPositions(std::vector<glm::vec3>& out) const;
     // Per particle: (|omega| there, kind, random 0..1, 1) and the flat face's normal (world).

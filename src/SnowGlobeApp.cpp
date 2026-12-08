@@ -30,7 +30,8 @@ void SnowGlobeApp::SetupScene() {
   world::setVillageAngle(0.f);
 
   // Everything that turns with the village (cabins, trees, lantern, snowman, their lamps) lives
-  // under one node that is rotated about the vertical axis; the base and ground disk stay put.
+  // under one node that is rotated about the vertical axis. The ground disk turns too (resting snow
+  // rides on it), but it is a plain cylinder, so it is drawn static. The wooden base stays put.
   auto village = make_unique<SceneNode>();
   village_ = village.get();
   root.AddChild(std::move(village));

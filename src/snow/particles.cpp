@@ -51,11 +51,11 @@ void Snow::carryResting(float dTheta) {
     const float c = std::cos(dTheta), s = std::sin(dTheta);
     for (size_t i = 0; i < pos.size(); ++i) {
         if (!rest[i]) continue;
+        // The whole platform turns (ground, roofs, trees), so every resting flake rides along
+        // (glm::rotate about +y) and keeps its spot in the village frame.
         vec3 w = world::toWorld(pos[i]);
-        if (w.y > world::kGroundTop + 0.02f) {   // on a roof or tree: turn with it (glm::rotate about +y)
-            float x = w.x * c + w.z * s, z = -w.x * s + w.z * c;
-            w.x = x; w.z = z;
-        }
+        float x = w.x * c + w.z * s, z = -w.x * s + w.z * c;
+        w.x = x; w.z = z;
         w.y = world::restHeight(w.x, w.z);
         pos[i] = world::toFluid(w);
     }
@@ -82,7 +82,9 @@ void Snow::update(const Fluid3D& fluid, float dt, float time, vec3 frameAccel, v
         auto uf = fluid.velocityAt({x.x, x.y, x.z});
         vec3 u(uf.x, uf.y, uf.z);
         if (rest[i]) {
-            if (glm::length(u) <= K.release) continue;
+            // A resting flake turns with the platform, so it feels the water's speed relative to it.
+            vec3 platform = fluid.wallSpin * vec3(x.z - 0.5f, 0.f, -(x.x - 0.5f));
+            if (glm::length(u - platform) <= K.release) continue;
             rest[i] = 0; vel[i] = u; x.y += 0.004f;   // lift off
         }
         // Semi-implicit drag (stable for any tau), then the relative push from shaking and settling.
